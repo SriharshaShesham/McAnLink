@@ -870,6 +870,18 @@ struct DropHint: View {
 struct FilesPane: View {
     @EnvironmentObject private var model: AppModel
     @State private var targeted = false
+    @State private var selection: Set<String>
+    @State private var previewPath: String?
+    @State private var confirmDelete: [String]?
+
+    init(selection: Set<String> = [], preview: String? = nil) {
+        _selection = State(initialValue: selection)
+        _previewPath = State(initialValue: preview)
+    }
+
+    private var previewFile: PhoneFile? {
+        previewPath.flatMap { p in model.phoneFiles.first { $0.path == p && !$0.isDirectory } }
+    }
 
     var body: some View {
         if model.phone == nil {
@@ -879,14 +891,57 @@ struct FilesPane: View {
                 PaneHeader(title: "Files") {
                     Button("Open Downloads › McAnLink") { NSWorkspace.shared.open(TransferManager.folder) }.buttonStyle(PeacockSecondaryButtonStyle())
                 }
-                HStack(alignment: .top, spacing: 16) {
-                    PhoneBrowser()
-                        .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
-                    sendColumn.frame(width: 330)
+                // The right column is the preview while a file is open, the
+                // send area otherwise; its width follows the drag handle.
+                ResizableSidePane(widthKey: "filesSideWidth", defaultWidth: 360, showSide: true) {
+                    PhoneBrowser(selection: $selection, previewPath: $previewPath, confirmDelete: $confirmDelete)
+                        .frame(minWidth: 340, maxWidth: .infinity, maxHeight: .infinity)
+                        .padding(.trailing, 6)
+                } side: {
+                    Group {
+                        if let f = previewFile {
+                            PreviewPane(
+                                item: model.previewItem(f), cache: model.previews,
+                                load: { model.loadPreview(f) },
+                                onDownload: { model.download(model.previewItem(f)) { model.fetchPhoneFile(f) } },
+                                onDelete: model.canDelete ? { confirmDelete = [f.path] } : nil,
+                                onClose: { previewPath = nil })
+                            .clipShape(RoundedRectangle(cornerRadius: 16))
+                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Peacock.gold.opacity(0.35)))
+                        } else {
+                            sendColumn
+                        }
+                    }
+                    .padding(.leading, 6)
                 }
                 .padding(.horizontal, 20).padding(.bottom, 16)
             }
+            .onChange(of: model.phoneFolder) { _, _ in selection = []; previewPath = nil }
+            .alert(deleteTitle, isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+                Button("Delete", role: .destructive) {
+                    if let paths = confirmDelete {
+                        model.deletePhoneFiles(paths)
+                        selection.subtract(paths)
+                        if let p = previewPath, paths.contains(p) { previewPath = nil }
+                    }
+                    confirmDelete = nil
+                }
+                Button("Cancel", role: .cancel) { confirmDelete = nil }
+            } message: {
+                Text(deleteMessage)
+            }
         }
+    }
+
+    private var deleteTitle: String {
+        let paths = confirmDelete ?? []
+        if paths.count == 1, let name = paths.first?.split(separator: "/").last { return "Delete \u{201C}\(name)\u{201D} from the phone?" }
+        return "Delete \(paths.count) items from the phone?"
+    }
+
+    private var deleteMessage: String {
+        let folders = (confirmDelete ?? []).filter { p in model.phoneFiles.first { $0.path == p }?.isDirectory == true }.count
+        return (folders > 0 ? "Folders are deleted with everything in them. " : "") + "This can't be undone."
     }
 
     private var sendColumn: some View {
@@ -939,9 +994,14 @@ struct FilesPane: View {
 /// a file to download it to Downloads › McAnLink.
 struct PhoneBrowser: View {
     @EnvironmentObject private var model: AppModel
+    @Binding var selection: Set<String>
+    @Binding var previewPath: String?
+    @Binding var confirmDelete: [String]?
     @State private var loaded = false
     @State private var targeted = false
     @State private var targetedRow: String?
+    /// Where a ⇧-click range starts.
+    @State private var anchor: String?
 
     private var canBrowse: Bool { model.has("BROWSE_FILES") && model.phoneFilesError == nil }
     private var folderName: String { model.phoneFolder.split(separator: "/").last.map(String.init) ?? "Phone storage" }
@@ -997,17 +1057,19 @@ struct PhoneBrowser: View {
                                 .font(PFont.caption.monospacedDigit()).foregroundStyle(Peacock.muted)
                             Text(f.modified.formatted(date: .abbreviated, time: .omitted))
                                 .font(PFont.caption).foregroundStyle(Peacock.muted).frame(width: 90, alignment: .trailing)
-                            Image(systemName: f.isDirectory ? "chevron.right" : "arrow.down.circle")
-                                .foregroundStyle(f.isDirectory ? Peacock.muted : Peacock.orangeText)
+                            Image(systemName: f.isDirectory ? "chevron.right" : "eye")
+                                .foregroundStyle(f.isDirectory ? Peacock.muted : Peacock.tealText)
                         }
                         .padding(.vertical, 2).padding(.horizontal, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(targetedRow == f.path ? Peacock.orange.opacity(0.25) : .clear))
+                        .background(RoundedRectangle(cornerRadius: 6).fill(rowFill(f)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(previewPath == f.path ? Peacock.tealText.opacity(0.8) : .clear))
                         .contentShape(Rectangle())
                         .overlay {
                             if f.isDirectory {
                                 Color.clear.contentShape(Rectangle())
-                                    .onTapGesture { model.openPhoneFolder(f.path) }
-                                    .help("Open folder, or drop files on it")
+                                    .gesture(TapGesture(count: 2).onEnded { model.openPhoneFolder(f.path) }
+                                        .exclusively(before: TapGesture().onEnded { click(f) }))
+                                    .help("Double-click to open, click to select, or drop files on it")
                                     .onDrop(of: [.fileURL], isTargeted: Binding(
                                         get: { targetedRow == f.path },
                                         set: { targetedRow = $0 ? f.path : (targetedRow == f.path ? nil : targetedRow) })
@@ -1015,17 +1077,19 @@ struct PhoneBrowser: View {
                             } else {
                                 PhoneDragSource(
                                     name: f.name,
-                                    tooltip: "Click to download to Downloads › McAnLink, or drag to Finder",
+                                    tooltip: "Click to preview, ⌘-click or ⇧-click to select several, drag to Finder",
                                     fetch: { [model] in await model.pullPhoneFile(f.path) },
-                                    onClick: { model.fetchPhoneFile(f) })
+                                    onClick: { click(f) })
                             }
                         }
                         .listRowBackground(Color.clear)
                     }
                     .scrollContentBackground(.hidden)
+                    .onDeleteCommand { if model.canDelete, !selection.isEmpty { confirmDelete = Array(selection) } }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if !selection.isEmpty { selectionBar }
         }
         .background(RoundedRectangle(cornerRadius: 16).fill(LinearGradient(colors: [Peacock.teal.opacity(0.18), Peacock.blue.opacity(0.14)], startPoint: .topLeading, endPoint: .bottomTrailing)))
         .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Peacock.gold.opacity(0.35)))
@@ -1044,6 +1108,58 @@ struct PhoneBrowser: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .padding(20)
+    }
+
+    private func rowFill(_ f: PhoneFile) -> Color {
+        if targetedRow == f.path { return Peacock.orange.opacity(0.25) }
+        return selection.contains(f.path) ? Peacock.teal.opacity(0.45) : .clear
+    }
+
+    /// A click selects and previews; ⌘-click adds or removes; ⇧-click selects a range.
+    private func click(_ f: PhoneFile) {
+        let flags = NSEvent.modifierFlags
+        if flags.contains(.shift), let a = anchor,
+           let i = model.phoneFiles.firstIndex(where: { $0.path == a }),
+           let j = model.phoneFiles.firstIndex(where: { $0.path == f.path }) {
+            selection = Set(model.phoneFiles[min(i, j)...max(i, j)].map(\.path))
+        } else if flags.contains(.command) {
+            if selection.contains(f.path) { selection.remove(f.path) } else { selection.insert(f.path) }
+            anchor = f.path
+        } else {
+            selection = [f.path]
+            anchor = f.path
+            if !f.isDirectory { previewPath = f.path }
+        }
+    }
+
+    private var selectionBar: some View {
+        let picked = model.phoneFiles.filter { selection.contains($0.path) }
+        let files = picked.filter { !$0.isDirectory }
+        let bytes = files.reduce(Int64(0)) { $0 + $1.size }
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("\(picked.count) selected").font(PFont.headline)
+                if bytes > 0 {
+                    Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)).font(PFont.caption.monospacedDigit()).foregroundStyle(Peacock.onHero.opacity(0.8))
+                }
+            }
+            Spacer(minLength: 6)
+            Button("Clear") { selection = [] }.buttonStyle(PeacockSecondaryButtonStyle())
+            if model.canDelete {
+                Button(role: .destructive) { confirmDelete = picked.map(\.path) } label: { Label("Delete", systemImage: "trash") }
+                    .buttonStyle(PeacockSecondaryButtonStyle()).help("Delete from the phone (⌫)")
+            }
+            if !files.isEmpty {
+                Button { files.forEach { model.fetchPhoneFile($0) } } label: { Label("Download", systemImage: "arrow.down.circle") }
+                    .buttonStyle(PeacockPrimaryButtonStyle()).help("Save to Downloads › McAnLink")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+        .background(LinearGradient(colors: [Peacock.teal.opacity(0.96), Peacock.blue.opacity(0.97)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Peacock.gold.opacity(0.6)))
+        .foregroundStyle(Peacock.onHero)
+        .padding(.horizontal, 10).padding(.bottom, 10)
     }
 
     private func icon(for name: String) -> String {

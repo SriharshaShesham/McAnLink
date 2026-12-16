@@ -206,4 +206,52 @@ struct RenderTests {
         m.photoDownload = d
         try render(PhotosPane().environmentObject(m).environmentObject(nav), size: CGSize(width: 1040, height: 520), name: "photos_done.png")
     }
+
+    @Test func renderPreviews() throws {
+        let m = sampleModel()
+        m.phone?.features.formUnion(["PHOTOS", "BROWSE_FILES", "DELETE"])
+        let colors: [NSColor] = [.systemOrange, .systemTeal, .systemGreen, .systemYellow, .systemBlue, .systemPurple]
+        func picture(_ i: Int, _ size: NSSize) -> NSImage {
+            NSImage(size: size, flipped: false) { r in
+                NSGradient(starting: colors[i % colors.count], ending: colors[(i + 2) % colors.count].shadow(withLevel: 0.5)!)?.draw(in: r, angle: Double(30 + i * 23))
+                return true
+            }
+        }
+        let now = Date()
+        m.photos = (0..<14).map { i in
+            PhotoItem(id: Int64(i), name: i % 5 == 2 ? "VID_\(2000 + i).mp4" : "IMG_\(1000 + i).jpg", date: now.addingTimeInterval(Double(-i * 3600)),
+                      thumb: picture(i, NSSize(width: 160, height: 120)), size: i % 5 == 2 ? 84_000_000 : 3_200_000,
+                      isVideo: i % 5 == 2, duration: i % 5 == 2 ? 74 : nil)
+        }
+        m.photosLoaded = true
+        // A ready full-size picture for photo 3, and a video half copied.
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("render-preview-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let big = picture(3, NSSize(width: 1200, height: 900))
+        let png = dir.appendingPathComponent("IMG_1003.png")
+        try NSBitmapImageRep(data: big.tiffRepresentation!)!.representation(using: .png, properties: [:])!.write(to: png)
+        m.previews.states["photo:3"] = .ready(png)
+        m.previews.states["photo:7"] = .loading(0.42)
+        let nav = Navigation()
+        nav.selection = .photos
+        try render(PhotosPane(selected: [1, 4], preview: 3).environmentObject(m).environmentObject(nav), size: CGSize(width: 1180, height: 760), name: "preview_photo.png")
+        try render(PhotosPane(preview: 7).environmentObject(m).environmentObject(nav), size: CGSize(width: 1180, height: 760), name: "preview_video_loading.png")
+
+        nav.selection = .files
+        m.phoneFolder = "Download"
+        m.phoneFiles = [
+            PhoneFile(name: "Receipts", path: "Download/Receipts", isDirectory: true, size: 12, modified: now),
+            PhoneFile(name: "boarding-pass.pdf", path: "Download/boarding-pass.pdf", isDirectory: false, size: 412_000, modified: now),
+            PhoneFile(name: "notes.txt", path: "Download/notes.txt", isDirectory: false, size: 2_100, modified: now),
+            PhoneFile(name: "holiday.mp4", path: "Download/holiday.mp4", isDirectory: false, size: 1_900_000_000, modified: now),
+            PhoneFile(name: "IMG_2044.jpg", path: "Download/IMG_2044.jpg", isDirectory: false, size: 3_100_000, modified: now),
+        ]
+        let txt = dir.appendingPathComponent("notes.txt")
+        try "Pick up the charger\nBook the cab for 7 pm\nCall Priya".write(to: txt, atomically: true, encoding: .utf8)
+        m.previews.states["file:Download/notes.txt"] = .ready(txt)
+        try render(FilesPane(selection: ["Download/notes.txt", "Download/IMG_2044.jpg"], preview: "Download/notes.txt").environmentObject(m).environmentObject(nav),
+                   size: CGSize(width: 1180, height: 640), name: "preview_files.png")
+        try render(FilesPane(selection: ["Download/holiday.mp4"], preview: "Download/holiday.mp4").environmentObject(m).environmentObject(nav),
+                   size: CGSize(width: 1180, height: 640), name: "preview_files_large_video.png")
+    }
 }

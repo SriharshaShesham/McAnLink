@@ -34,6 +34,9 @@ object TransferFeature {
     private const val TAG = "Transfer"
     const val CHUNK = 192 * 1024
     private val io = Executors.newSingleThreadExecutor()
+    /** Previews have their own threads, so a long video never holds up the next photo. */
+    private val previewIo = Executors.newFixedThreadPool(2)
+    private val FILES_URI: Uri = MediaStore.Files.getContentUri("external")
 
     /** [where] is shown to the person; [file] is set when written straight to a folder. */
     private class Incoming(
@@ -147,7 +150,7 @@ object TransferFeature {
      * do with it ("share", "photo", "insert"); [requestId] ties it to a request.
      */
     fun sendUri(context: Context, uri: Uri, purpose: String, session: Session? = null, requestId: String = "", nameOverride: String? = null) {
-        io.execute {
+        (if (purpose == "preview") previewIo else io).execute {
             try {
                 val (name, size) = queryNameAndSize(context, uri)
                 val finalName = nameOverride ?: name
@@ -235,24 +238,32 @@ object TransferFeature {
             }
             var total = 0
             val projection = arrayOf(
-                MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
-                MediaStore.Images.Media.DATE_TAKEN, MediaStore.Images.Media.DATE_ADDED,
-                MediaStore.Images.Media.WIDTH, MediaStore.Images.Media.HEIGHT, MediaStore.Images.Media.SIZE
+                MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME,
+                MediaStore.MediaColumns.DATE_TAKEN, MediaStore.MediaColumns.DATE_ADDED,
+                MediaStore.MediaColumns.WIDTH, MediaStore.MediaColumns.HEIGHT, MediaStore.MediaColumns.SIZE,
+                MediaStore.Files.FileColumns.MEDIA_TYPE, MediaStore.MediaColumns.DURATION
             )
+            val video = MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO
             runCatching {
+                // Photos and videos together, newest first (they share one id space).
                 context.contentResolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI, projection, null, null,
-                    "${MediaStore.Images.Media.DATE_ADDED} DESC"
+                    FILES_URI, projection,
+                    "${MediaStore.Files.FileColumns.MEDIA_TYPE} IN (?, ?)",
+                    arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE_IMAGE.toString(), video.toString()),
+                    "${MediaStore.MediaColumns.DATE_ADDED} DESC"
                 )?.use { c ->
                     while (c.moveToNext() && total < limit.coerceIn(1, 300)) {
                         val id = c.getLong(0)
-                        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                        val isVideo = c.getInt(7) == video
+                        val uri = typedUri(id, isVideo)
                         val thumb = runCatching { jpegBase64(context.contentResolver.loadThumbnail(uri, Size(240, 240), null), 65) }.getOrDefault("")
                         val taken = if (!c.isNull(2)) c.getLong(2) else c.getLong(3) * 1000
                         val item = JSONObject()
-                            .put("media_id", id).put("name", c.getString(1) ?: "Photo")
+                            .put("media_id", id).put("name", c.getString(1) ?: if (isVideo) "Video" else "Photo")
                             .put("date_ms", taken).put("width", c.getInt(4)).put("height", c.getInt(5))
                             .put("size", c.getLong(6)).put("thumb_jpeg", thumb)
+                            .put("kind", if (isVideo) "video" else "image")
+                        if (isVideo && !c.isNull(8)) item.put("duration_ms", c.getLong(8))
                         val bytes = thumb.length + 200
                         if (batchBytes + bytes > 700_000 && items.length() > 0) flush(done = false)
                         items.put(item)
@@ -269,7 +280,18 @@ object TransferFeature {
         dev.mcanlink.app.settings.Permissions.all(context).firstOrNull { it.kind == dev.mcanlink.app.settings.PermissionKind.PHOTOS }?.granted == true
 
     fun sendPhoto(context: Context, session: Session, mediaId: Long, purpose: String = "photo", requestId: String = "") {
-        val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, mediaId)
-        sendUri(context, uri, purpose, session, requestId = requestId.ifEmpty { mediaId.toString() })
+        sendUri(context, mediaUri(context, mediaId), purpose, session, requestId = requestId.ifEmpty { mediaId.toString() })
+    }
+
+    private fun typedUri(id: Long, video: Boolean): Uri = ContentUris.withAppendedId(
+        if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+
+    /** The photo or video uri for a gallery id (the two share one id space). */
+    fun mediaUri(context: Context, id: Long): Uri {
+        val type = runCatching {
+            context.contentResolver.query(ContentUris.withAppendedId(FILES_URI, id),
+                arrayOf(MediaStore.Files.FileColumns.MEDIA_TYPE), null, null, null)?.use { if (it.moveToFirst()) it.getInt(0) else null }
+        }.getOrNull()
+        return typedUri(id, type == MediaStore.Files.FileColumns.MEDIA_TYPE_VIDEO)
     }
 }

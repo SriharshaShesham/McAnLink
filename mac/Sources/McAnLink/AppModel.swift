@@ -58,7 +58,11 @@ struct Conversation: Identifiable, Hashable { let id: Int64; let name: String; l
 struct SmsMessage: Identifiable, Hashable { let id: Int64; let body: String; let date: Date; let outgoing: Bool; let failed: Bool }
 struct CallEntry: Identifiable, Hashable { let id = UUID(); let number: String; let name: String; let type: String; let date: Date; let duration: Int }
 struct CallState: Equatable { let state: String; let number: String; let name: String }
-struct PhotoItem: Identifiable { let id: Int64; let name: String; let date: Date; let thumb: NSImage?; var size: Int64 = 0 }
+struct PhotoItem: Identifiable {
+    let id: Int64; let name: String; let date: Date; let thumb: NSImage?; var size: Int64 = 0
+    var isVideo = false
+    var duration: TimeInterval?
+}
 /// One entry in a phone folder; `path` is relative to the phone's shared storage.
 struct PhoneFile: Identifiable, Hashable {
     var id: String { path }
@@ -173,6 +177,9 @@ final class AppModel: ObservableObject {
     /// Phone file browser: current folder ("" = storage root), its entries, and an error key.
     @Published var phoneFolder = ""
     @Published var phoneFiles: [PhoneFile] = []
+    /// Photos and videos the phone is deleting (or waiting to confirm).
+    @Published var deletingPhotos: Set<Int64> = []
+    let previews = PreviewCache()
     @Published var phoneFilesError: String?
     @Published var phoneFilesLoading = false
     @Published var apps: [PhoneApp] = []
@@ -521,9 +528,34 @@ final class AppModel: ObservableObject {
             let batch: [PhotoItem] = (b["items"] as? [[String: Any]] ?? []).map {
                 PhotoItem(id: ($0["media_id"] as? NSNumber)?.int64Value ?? 0, name: $0["name"] as? String ?? "",
                           date: Date(timeIntervalSince1970: (($0["date_ms"] as? NSNumber)?.doubleValue ?? 0) / 1000),
-                          thumb: image(fromBase64: $0["thumb_jpeg"]), size: ($0["size"] as? NSNumber)?.int64Value ?? 0)
+                          thumb: image(fromBase64: $0["thumb_jpeg"]), size: ($0["size"] as? NSNumber)?.int64Value ?? 0,
+                          isVideo: $0["kind"] as? String == "video",
+                          duration: ($0["duration_ms"] as? NSNumber).map { $0.doubleValue / 1000 })
             }
             photos = (b["append"] as? Bool == true) ? photos + batch : batch
+        case "photos_deleted":
+            let ids = { (k: String) in ((b[k] as? [Any]) ?? []).compactMap { ($0 as? NSNumber)?.int64Value } }
+            let deleted = Set(ids("deleted")), failed = ids("failed"), pending = ids("pending")
+            photos.removeAll { deleted.contains($0.id) }
+            deleted.forEach { previews.forget("photo:\($0)") }
+            deletingPhotos.subtract(deleted)
+            deletingPhotos.subtract(failed)
+            if !pending.isEmpty {
+                flash("Confirm on the phone to delete \(pending.count == 1 ? "it" : "\(pending.count) items")")
+            } else if b["cancelled"] as? Bool == true {
+                flash("Not deleted: cancelled on the phone")
+            } else if !failed.isEmpty {
+                flash("\(failed.count) couldn't be deleted")
+            } else if !deleted.isEmpty {
+                flash(deleted.count == 1 ? "Deleted" : "Deleted \(deleted.count) items")
+            }
+        case "files_deleted":
+            let deleted = Set((b["deleted"] as? [String]) ?? []), failed = (b["failed"] as? [String]) ?? []
+            phoneFiles.removeAll { deleted.contains($0.path) }
+            deleted.forEach { previews.forget("file:\($0)") }
+            if !failed.isEmpty { flash("\(failed.count) couldn't be deleted. Check All files access on the phone.") }
+            else if !deleted.isEmpty { flash(deleted.count == 1 ? "Deleted" : "Deleted \(deleted.count) items") }
+            openPhoneFolder(phoneFolder)
         case "handoff_activity":
             guard let s = b["url"] as? String, let url = URL(string: s) else { return }
             let h = Handoff(url: url, title: b["title"] as? String ?? s, source: b["source_app"] as? String ?? "phone")
@@ -699,12 +731,62 @@ final class AppModel: ObservableObject {
     }
 
     /// Downloads a phone file to a temp location for a drag to Finder.
-    func pullPhoneFile(_ path: String) async -> URL? {
-        await transfers.pull(fallbackKey: path) { rid in send("phone_file_fetch", ["path": path, "purpose": "drag", "request_id": rid]) }
+    func pullPhoneFile(_ path: String, purpose: String = "drag", progress: (@MainActor (Double) -> Void)? = nil) async -> URL? {
+        await transfers.pull(fallbackKey: path, progress: progress) { rid in
+            send("phone_file_fetch", ["path": path, "purpose": purpose, "request_id": rid])
+        }
     }
 
-    func pullPhoto(_ id: Int64, timeout: TimeInterval = 600) async -> URL? {
-        await transfers.pull(fallbackKey: String(id), timeout: timeout) { rid in send("photo_fetch", ["media_id": id, "purpose": "drag", "request_id": rid]) }
+    func pullPhoto(_ id: Int64, timeout: TimeInterval = 600, purpose: String = "drag", progress: (@MainActor (Double) -> Void)? = nil) async -> URL? {
+        await transfers.pull(fallbackKey: String(id), timeout: timeout, progress: progress) { rid in
+            send("photo_fetch", ["media_id": id, "purpose": purpose, "request_id": rid])
+        }
+    }
+
+    // MARK: Preview and delete
+
+    func previewItem(_ p: PhotoItem) -> PreviewItem {
+        PreviewItem(key: "photo:\(p.id)", name: p.name, size: p.size, date: p.date,
+                    kind: p.isVideo ? .video : .image, thumb: p.thumb, duration: p.duration)
+    }
+
+    func previewItem(_ f: PhoneFile) -> PreviewItem {
+        PreviewItem(key: "file:\(f.path)", name: f.name, size: f.size, date: f.modified, kind: PreviewItem.kind(forName: f.name))
+    }
+
+    func loadPreview(_ p: PhotoItem) {
+        previews.load("photo:\(p.id)", name: p.name) { [weak self] progress in
+            await self?.pullPhoto(p.id, timeout: 1800, purpose: "preview", progress: progress)
+        }
+    }
+
+    func loadPreview(_ f: PhoneFile) {
+        previews.load("file:\(f.path)", name: f.name) { [weak self] progress in
+            await self?.pullPhoneFile(f.path, purpose: "preview", progress: progress)
+        }
+    }
+
+    /// Saves to Downloads › McAnLink: from the preview copy when there is one, else from the phone.
+    func download(_ item: PreviewItem, orFetch fetch: () -> Void) {
+        if case .ready(let url) = previews.state(item.key), let saved = transfers.saveCopy(of: url, name: item.name) {
+            flash("Saved to Downloads › McAnLink")
+            NSWorkspace.shared.activateFileViewerSelecting([saved])
+        } else {
+            fetch()
+        }
+    }
+
+    var canDelete: Bool { has("DELETE") }
+
+    func deletePhotos(_ ids: [Int64]) {
+        guard !ids.isEmpty else { return }
+        deletingPhotos.formUnion(ids)
+        send("photos_delete", ["media_ids": ids.map { NSNumber(value: $0) }])
+    }
+
+    func deletePhoneFiles(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        send("files_delete", ["paths": paths])
     }
 
     func copyCode(_ code: String) {

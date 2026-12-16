@@ -181,7 +181,7 @@ struct SettingsView: View {
             SettingRow(title: "Wireless debugging",
                        detail: model.adbOverWifi ? "Connected over Wi-Fi: the screen, apps and camera open with no prompts."
                        : model.adbWifi.manageable ? "Set up. It connects whenever the phone links to this Mac."
-                       : "Not set up. Use \"Connect without the cable\" on Home with the phone on USB once.") {
+                       : "Not set up. Use \"View and control your phone\" on Home with the phone on USB once.") {
                 Chip(text: model.adbOverWifi ? "Connected" : model.adbWifi.on ? "On" : "Off", symbol: "wifi",
                      tint: model.adbOverWifi ? Peacock.okText : Peacock.muted)
             }

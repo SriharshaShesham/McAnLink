@@ -38,7 +38,8 @@ binary packets after step 4: 1 byte kind (1 = H.264 SPS/PPS, 2 = frame,
 | phone → Mac | `live_update`, `live_update_ended` | Ongoing progress notifications |
 | both | `clipboard_set {text}` | Clipboard |
 | both | `file_offer`, `file_accept`, `file_chunk {data, last}`, `file_done`, `file_error`, `file_cancel` | Files (192 KiB base64 chunks; `purpose`: share, photo, insert, file, drag). From the Mac, `dest: "photos"` saves pictures and videos to the gallery and `dest: "folder"` + `dest_dir` saves into that shared-storage folder (All files access; otherwise Download/McAnLink). `file_accept` and `file_done` carry `saved_to` |
-| Mac → phone | `photos_list_request {limit}` / `photos_list`, `photo_fetch {media_id, purpose?, request_id?}` | Recent photos; `purpose: "drag"` for a drag to Finder, echoed with `request_id` |
+| Mac → phone | `photos_list_request {limit}` / `photos_list`, `photo_fetch {media_id, purpose?, request_id?}` | Recent photos and videos (items carry `kind: "image"\|"video"` and, for videos, `duration_ms`); `purpose: "drag"` for a drag to Finder or `"preview"` for the preview pane (sent on separate phone threads), echoed with `request_id` |
+| Mac → phone | `photos_delete {media_ids[]}` / phone → `photos_deleted {deleted[], failed[], pending[], cancelled?}` | Needs `DELETE`. Items Android won't let the app delete go to its own confirmation on the phone (`pending`); a second `photos_deleted` follows when it's answered |
 | both | `handoff_activity {url, title, source_app}` | Continue a page on the other device |
 | Mac → phone | `sms_conversations_request`, `sms_thread_request {thread_id}`, `sms_send {addresses, body}` | SMS (direct build) |
 | phone → Mac | `sms_conversations`, `sms_thread`, `sms_sent`, `sms_changed` | SMS data and change hint |
@@ -50,6 +51,7 @@ binary packets after step 4: 1 byte kind (1 = H.264 SPS/PPS, 2 = frame,
 | Mac → phone | `input_event {touch \| scroll \| text \| key \| system_button}` | Remote control. Any input wakes a sleeping phone; `system_button` 1 Back, 2 Home, 3 Recents, 4 shade, 5 lock, 6 wake only |
 | Mac → phone | `files_list_request {path}` / phone → `files_list {path, items[{name, dir, size, modified_ms}], error?}` | Browse shared storage (direct build, All files access). `error`: `no_access`, `not_in_build`, `not_found`. Paths are relative and can't leave shared storage |
 | Mac → phone | `phone_file_fetch {path, purpose?, request_id?}` | Phone sends that file as a `file_offer` + `file_chunk`s with `purpose: "file"` (or the given purpose and `request_id`) |
+| Mac → phone | `files_delete {paths[]}` / phone → `files_deleted {deleted[], failed[]}` | Needs `DELETE` and All files access. Folders are deleted with what's inside; deleted files are rescanned so the gallery forgets them |
 | Mac → phone | `open_files_setup` | Phone opens the All files access switch |
 | Mac → phone | `open_control_setup` | Phone shows the steps to turn on its accessibility service (capability `INPUT` is sent only once it is on) |
 | Mac → phone | `apps_list_request` / phone → `apps_list {apps: [{package_name, label, version, installed_at, updated_at, system, can_uninstall, last_used?, foreground_ms_30d?, size_bytes?}], usage_access}` then `apps_icons {icons: {package: png_base64}}` in batches of 30 | Apps manager. Usage fields appear only with Usage access. Icons travel separately because one frame with every icon passed the 1 MiB cap |

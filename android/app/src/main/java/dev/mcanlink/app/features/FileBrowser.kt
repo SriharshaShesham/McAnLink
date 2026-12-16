@@ -58,6 +58,29 @@ object FileBrowser {
     }
 
     /**
+     * Deletes files and folders (with what's inside) in shared storage, then
+     * rescans them so the gallery and other apps forget them. Replies with
+     * `files_deleted`: the paths deleted and the ones that couldn't be.
+     */
+    fun delete(context: Context, session: Session, paths: List<String>, replyTo: Long) {
+        val deleted = JSONArray()
+        val failed = JSONArray()
+        val gone = mutableListOf<String>()
+        val root = root()
+        for (p in paths) {
+            val f = resolve(p)
+            if (!Permissions.hasAllFilesAccess() || f == null || f == root || !f.exists()) { failed.put(p); continue }
+            val inside = if (f.isDirectory) f.walkBottomUp().filter { it.isFile }.take(5000).map { it.path }.toList() else listOf(f.path)
+            if (if (f.isDirectory) f.deleteRecursively() else f.delete()) {
+                deleted.put(p)
+                gone += inside
+            } else failed.put(p)
+        }
+        if (gone.isNotEmpty()) android.media.MediaScannerConnection.scanFile(context, gone.toTypedArray(), null, null)
+        session.send("files_deleted", JSONObject().put("deleted", deleted).put("failed", failed), replyTo)
+    }
+
+    /**
      * A writable folder for a file dropped onto the Mac's phone browser, or
      * null when browsing isn't allowed (the file then goes to Download/McAnLink).
      */

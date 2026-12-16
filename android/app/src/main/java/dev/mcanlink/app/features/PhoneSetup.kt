@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  * Mac can show the screen without a share prompt and without the cable.
  *
  * Needs WRITE_SECURE_SETTINGS, which only adb can grant: the Mac does that
- * once over USB ("Connect without the cable"). Only Macs whose adb key the
+ * once over USB ("View and control your phone"). Only Macs whose adb key the
  * person has already allowed can connect, over TLS.
  */
 object WirelessDebugging {

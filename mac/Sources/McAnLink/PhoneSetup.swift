@@ -34,7 +34,7 @@ struct PhonePermission: Identifiable, Hashable {
 
 struct AdbWifiState: Equatable { var manageable = false; var on = false; var keepOn = true }
 
-/// A step of the one-click "Connect without the cable" setup.
+/// A step of the one-time "View and control your phone" setup (wireless debugging).
 struct SetupStep: Identifiable, Equatable {
     enum State { case waiting, running, done, failed }
     let id: Int

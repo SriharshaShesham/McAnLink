@@ -1,16 +1,23 @@
 import AppKit
 import SwiftUI
 
-/// Photos: the phone's recent photos by day. Click to select, tick a day to
-/// select all of it, then "Download to…" a folder on this Mac. Double-click
-/// opens a photo; dragging one to Finder still works.
+/// Photos: the phone's recent photos and videos by day. A click previews one
+/// on the right; the tick circle or ⌘-click selects, a day's tick selects all
+/// of it, then "Download to…" a folder on this Mac or Delete. Dragging one to
+/// Finder still works.
 struct PhotosPane: View {
     @EnvironmentObject private var model: AppModel
     @State private var targeted = false
     @State private var selected: Set<Int64>
     @State private var choosingFolder = false
+    @State private var previewID: Int64?
+    @State private var confirmDelete: [Int64]?
+    @FocusState private var focused: Bool
 
-    init(selected: Set<Int64> = []) { _selected = State(initialValue: selected) }
+    init(selected: Set<Int64> = [], preview: Int64? = nil) {
+        _selected = State(initialValue: selected)
+        _previewID = State(initialValue: preview)
+    }
 
     struct Day: Identifiable {
         let id: Date
@@ -49,34 +56,100 @@ struct PhotosPane: View {
                         Button { model.requestPhotos() } label: { Label("Refresh", systemImage: "arrow.clockwise") }.buttonStyle(PeacockSecondaryButtonStyle())
                     }
                 }
-                Text("Click a photo to select it, or tick a date to select that whole day. Double-click opens a photo; drag one to Finder to save it there. Drop pictures here to add them to the phone.")
+                Text("Click a photo or video to preview it on the right. Tick its circle or ⌘-click to select several, or tick a date for the whole day. Drag one to Finder to save it there; drop pictures here to add them to the phone.")
                     .font(PFont.caption).foregroundStyle(Peacock.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20).padding(.bottom, 8)
-                Group {
-                    if model.photos.isEmpty {
-                        Unavailable(title: model.photosLoaded ? "No photos" : "Loading", symbol: "photo",
-                                    message: "Allow Photos and videos on the phone: Settings › Permissions.")
-                    } else {
-                        ScrollView {
-                            LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
-                                ForEach(days) { daySection($0) }
-                            }
-                            .padding(.horizontal, 20)
-                            .padding(.bottom, bottomBarVisible ? 110 : 20)
-                        }
+                ResizableSidePane(widthKey: "photosPreviewWidth", defaultWidth: 420, showSide: previewPhoto != nil) {
+                    grid
+                } side: {
+                    if let p = previewPhoto {
+                        let index = model.photos.firstIndex { $0.id == p.id }
+                        PreviewPane(
+                            item: model.previewItem(p), cache: model.previews,
+                            load: { model.loadPreview(p) },
+                            onDownload: { model.download(model.previewItem(p)) { model.fetchPhoto(p) } },
+                            onDelete: model.canDelete ? { confirmDelete = [p.id] } : nil,
+                            onClose: { previewID = nil },
+                            onPrevious: index.flatMap { $0 > 0 ? { step(-1) } : nil },
+                            onNext: index.flatMap { $0 < model.photos.count - 1 ? { step(1) } : nil })
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) { bottomBar }
-                .overlay { if targeted { DropHint(text: "Add to the phone's gallery") } }
-                .onDrop(of: [.fileURL], isTargeted: $targeted) { model.dropToPhone($0, to: .photos) }
             }
+            .focusable()
+            .focusEffectDisabled()
+            .focused($focused)
+            .onKeyPress(.leftArrow) { step(-1); return .handled }
+            .onKeyPress(.rightArrow) { step(1); return .handled }
+            .onDeleteCommand { askToDelete() }
             .onAppear { if model.photos.isEmpty { model.requestPhotos() } }
-            .onChange(of: model.photos.map(\.id)) { _, ids in selected.formIntersection(ids) }
-            .onExitCommand { selected = [] }
+            .onChange(of: model.photos.map(\.id)) { _, ids in
+                selected.formIntersection(ids)
+                if let id = previewID, !ids.contains(id) { previewID = nil }
+            }
+            .onExitCommand { if selected.isEmpty { previewID = nil } else { selected = [] } }
             .animation(.easeInOut(duration: 0.2), value: bottomBarVisible)
+            .animation(.easeInOut(duration: 0.2), value: previewID == nil)
+            .alert(deleteTitle, isPresented: Binding(get: { confirmDelete != nil }, set: { if !$0 { confirmDelete = nil } })) {
+                Button("Delete", role: .destructive) {
+                    if let ids = confirmDelete {
+                        model.deletePhotos(ids)
+                        selected.subtract(ids)
+                    }
+                    confirmDelete = nil
+                }
+                Button("Cancel", role: .cancel) { confirmDelete = nil }
+            } message: {
+                Text("They're removed from the phone's gallery. This can't be undone, and the phone may ask you to confirm.")
+            }
         }
+    }
+
+    private var grid: some View {
+        Group {
+            if model.photos.isEmpty {
+                Unavailable(title: model.photosLoaded ? "No photos" : "Loading", symbol: "photo",
+                            message: "Allow Photos and videos on the phone: Settings › Permissions.")
+            } else {
+                ScrollViewReader { scroller in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 18, pinnedViews: [.sectionHeaders]) {
+                            ForEach(days) { daySection($0) }
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.bottom, bottomBarVisible ? 110 : 20)
+                    }
+                    .onChange(of: previewID) { _, id in
+                        if let id { withAnimation { scroller.scrollTo(id) } }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .overlay(alignment: .bottom) { bottomBar }
+        .overlay { if targeted { DropHint(text: "Add to the phone's gallery") } }
+        .onDrop(of: [.fileURL], isTargeted: $targeted) { model.dropToPhone($0, to: .photos) }
+    }
+
+    private var previewPhoto: PhotoItem? { previewID.flatMap { id in model.photos.first { $0.id == id } } }
+
+    /// ← and →: the previous or next photo in the preview.
+    private func step(_ by: Int) {
+        guard let id = previewID, let i = model.photos.firstIndex(where: { $0.id == id }) else { return }
+        let j = i + by
+        if model.photos.indices.contains(j) { previewID = model.photos[j].id }
+    }
+
+    private func askToDelete() {
+        guard model.canDelete else { return }
+        if !selected.isEmpty { confirmDelete = Array(selected) } else if let id = previewID { confirmDelete = [id] }
+    }
+
+    private var deleteTitle: String {
+        let ids = confirmDelete ?? []
+        let videos = ids.filter { id in model.photos.first { $0.id == id }?.isVideo == true }.count
+        let what = videos == ids.count ? "video" : videos == 0 ? "photo" : "item"
+        return ids.count == 1 ? "Delete this \(what) from the phone?" : "Delete \(ids.count) \(what)s from the phone?"
     }
 
     // MARK: Day header
@@ -144,6 +217,8 @@ struct PhotosPane: View {
 
     private func tile(_ p: PhotoItem) -> some View {
         let on = selected.contains(p.id)
+        let shown = previewID == p.id
+        let deleting = model.deletingPhotos.contains(p.id)
         // A square from the cell's width; the photo fills and is cropped to it.
         // Sizing from the image instead let tall and wide photos spill over
         // their neighbours and the date headings.
@@ -153,29 +228,63 @@ struct PhotosPane: View {
             .clipShape(RoundedRectangle(cornerRadius: on ? 8 : 12))
         .padding(on ? 6 : 0)
         .clipShape(RoundedRectangle(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Peacock.orange : Peacock.gold.opacity(0.3), lineWidth: on ? 2 : 1))
-        .overlay(alignment: .topTrailing) {
-            ZStack {
-                Circle().fill(on ? AnyShapeStyle(Peacock.action) : AnyShapeStyle(Peacock.midnight.opacity(0.35)))
-                Circle().strokeBorder(on ? Peacock.goldLight : Peacock.ivory.opacity(0.85), lineWidth: 1.5)
-                if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Peacock.onOrange) }
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(on ? Peacock.orange : shown ? Peacock.tealText : Peacock.gold.opacity(0.3),
+                                                                  lineWidth: on || shown ? 2.5 : 1))
+        .overlay(alignment: .bottomLeading) {
+            if p.isVideo {
+                HStack(spacing: 4) {
+                    Image(systemName: "play.fill").font(.system(size: 9, weight: .bold))
+                    if let d = p.duration { Text(PreviewPane.duration(d)).font(PFont.caption2.monospacedDigit().weight(.semibold)) }
+                }
+                .foregroundStyle(Peacock.ivory)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Capsule().fill(Peacock.midnight.opacity(0.7)))
+                .padding(8)
             }
-            .frame(width: 22, height: 22)
-            .padding(8)
-            .opacity(on || !selected.isEmpty ? 1 : 0.75)
+        }
+        .overlay {
+            if deleting {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 12).fill(Peacock.midnight.opacity(0.6))
+                    ProgressView().controlSize(.small)
+                }
+            }
         }
         .overlay(
             PhoneDragSource(
                 name: p.name, image: p.thumb,
-                tooltip: "\(p.name) · \(p.date.formatted()) · click to select, double-click to open, drag to Finder",
+                tooltip: "\(p.name) · \(p.date.formatted()) · click to preview, ⌘-click to select, drag to Finder",
                 fetch: { [model] in await model.pullPhoto(p.id) },
-                onClick: { toggle(p.id) },
-                onDoubleClick: { toggle(p.id); model.fetchPhoto(p) })
+                onClick: { click(p.id) })
         )
+        // Above the drag layer so its clicks reach it.
+        .overlay(alignment: .topTrailing) {
+            Button { toggle(p.id) } label: {
+                ZStack {
+                    Circle().fill(on ? AnyShapeStyle(Peacock.action) : AnyShapeStyle(Peacock.midnight.opacity(0.35)))
+                    Circle().strokeBorder(on ? Peacock.goldLight : Peacock.ivory.opacity(0.85), lineWidth: 1.5)
+                    if on { Image(systemName: "checkmark").font(.system(size: 11, weight: .heavy)).foregroundStyle(Peacock.onOrange) }
+                }
+                .frame(width: 22, height: 22)
+                .padding(8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .opacity(on || !selected.isEmpty ? 1 : 0.75)
+            .help(on ? "Deselect" : "Select")
+        }
+        .id(p.id)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(p.name)
+        .accessibilityLabel(p.name + (p.isVideo ? ", video" : ""))
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
-        .accessibilityAction { toggle(p.id) }
+        .accessibilityAction { previewID = p.id }
+        .accessibilityAction(named: on ? "Deselect" : "Select") { toggle(p.id) }
+    }
+
+    /// A click previews; ⌘-click adds to or removes from the selection.
+    private func click(_ id: Int64) {
+        focused = true
+        if NSEvent.modifierFlags.contains(.command) { toggle(id) } else { previewID = id }
     }
 
     private func toggle(_ id: Int64) {
@@ -214,13 +323,18 @@ struct PhotosPane: View {
         return bar {
             Peacock.FeatherEye().frame(height: 28)
             VStack(alignment: .leading, spacing: 1) {
-                Text("\(selected.count) photo\(selected.count == 1 ? "" : "s") selected").font(PFont.headline)
+                Text("\(selected.count) item\(selected.count == 1 ? "" : "s") selected").font(PFont.headline)
                 Text(bytes > 0 ? "\(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)) · full resolution, original names and dates"
                                : "Full resolution, original names and dates")
                     .font(PFont.caption.monospacedDigit()).foregroundStyle(Peacock.onHero.opacity(0.8))
             }
             Spacer(minLength: 8)
             Button("Clear") { selected = [] }.buttonStyle(PeacockSecondaryButtonStyle()).help("Clear the selection (Esc)")
+            if model.canDelete {
+                Button(role: .destructive) { confirmDelete = Array(selected) } label: { Label("Delete", systemImage: "trash") }
+                    .buttonStyle(PeacockSecondaryButtonStyle())
+                    .help("Delete from the phone (⌫)")
+            }
             Button { choosingFolder = true } label: { Label("Download to…", systemImage: "folder.badge.plus") }
                 .buttonStyle(PeacockPrimaryButtonStyle())
                 .popover(isPresented: $choosingFolder, arrowEdge: .top) { folderMenu }

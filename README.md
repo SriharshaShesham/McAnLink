@@ -26,7 +26,7 @@ Local network first and end-to-end encrypted. No account, no cloud relay.
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
 - [Get started](#get-started)
-- [Connect without the cable](#connect-without-the-cable)
+- [View and control your phone](#view-and-control-your-phone)
 - [Privacy and security](#privacy-and-security)
 - [What Android or macOS don't allow](#what-android-or-macos-dont-allow)
 - [Build from source](#build-from-source)
@@ -49,7 +49,7 @@ Local network first and end-to-end encrypted. No account, no cloud relay.
   - **Quick actions:** silence the phone, join its hotspot, ring it to find it,
     send the current browser tab.
 - Live updates and incoming calls appear on top while they're happening.
-- The **Connect without the cable** setup and the **Optional permissions** list
+- The **View and control your phone** setup and the **Optional permissions** list
   (see below).
 
 ### Notifications
@@ -244,10 +244,10 @@ You need:
 6. Allow the permissions you want from Home › **Optional permissions**, and skip
    the rest.
 
-## Connect without the cable
+## View and control your phone
 
 <p align="center">
-  <img src="docs/images/flow_cable_free.gif" alt="Connect without the cable: plug in once, grant, stay trusted, wireless debugging on, unplug, the phone keeps it on and the Mac rejoins" width="90%">
+  <img src="docs/images/flow_cable_free.gif" alt="View and control your phone: plug in once, grant, stay trusted, wireless debugging on, unplug, the phone keeps it on and the Mac rejoins" width="90%">
 </p>
 
 Plug the phone in with USB once, allow USB debugging, and click **Set up now** on

@@ -336,14 +336,17 @@ struct StatTile: View {
     }
 }
 
-// MARK: Connect without the cable
+// MARK: View and control your phone (wireless debugging setup)
 
 struct WirelessSetupCard: View {
     @EnvironmentObject private var model: AppModel
 
     var body: some View {
-        DashCard(eyebrow: "One-click setup", title: "Connect without the cable",
-                 subtitle: "Show the phone's screen, apps and camera here over Wi-Fi, with no share prompts.") {
+        DashCard(eyebrow: "One-time setup", title: "View and control your phone",
+                 subtitle: "Plug in USB once. After that, see your phone's screen, control it, open its apps and use its camera from this Mac over Wi-Fi.") {
+            Label("Without this, the phone asks you to accept screen sharing every time you open its screen.", systemImage: "exclamationmark.circle")
+                .font(PFont.callout).foregroundStyle(Peacock.orangeText)
+                .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Chip(text: usb ? "USB connected" : "USB not connected", symbol: "cable.connector",
                      tint: usb ? Peacock.okText : Peacock.muted)

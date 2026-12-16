@@ -104,7 +104,7 @@ Phases follow the two research reports in `reports/`. Status as of
 - ✅ Power mode through scrcpy: a full-control window, single apps in their own
   Mac windows on a virtual display, the camera, and automatic clipboard.
 - ✅ Wireless debugging pairing from the Mac.
-- ✅ Connect without the cable: one click over USB grants the phone app
+- ✅ View and control your phone (formerly "Connect without the cable"): one click over USB grants the phone app
   WRITE_SECURE_SETTINGS and removes the 7-day adb timeout; the phone then keeps
   wireless debugging on while linked and the Mac joins it over mDNS. Tested by
   turning it off and restarting the phone app: it came back and the Mac rejoined.

@@ -37,6 +37,9 @@ final class TransferManager: ObservableObject {
     /// Files dragged out of the phone views: request id -> waiting drop, and transfer id -> request id.
     private var pulls: [String: CheckedContinuation<URL?, Never>] = [:]
     private var pullIds: [String: String] = [:]
+    /// Progress for pulls that asked for it: request id -> handler, transfer id -> bytes.
+    private var pullProgress: [String: @MainActor (Double) -> Void] = [:]
+    private var pullBytes: [String: (done: Int64, size: Int64)] = [:]
     /// Phones before 0.2.4 ignore the drag request id and reply with the path or
     /// media id as `request_id`; this maps that back to the waiting drag.
     private var pullFallbacks: [String: String] = [:]
@@ -79,6 +82,7 @@ final class TransferManager: ObservableObject {
                 guard let h = try? FileHandle(forWritingTo: url) else { pulls.removeValue(forKey: rid)?.resume(returning: nil); return }
                 handles[id] = (h, url, "drag")
                 pullIds[id] = rid
+                pullBytes[id] = (0, (b["size"] as? NSNumber)?.int64Value ?? -1)
                 return
             }
             let url = uniqueURL(for: name)
@@ -91,12 +95,21 @@ final class TransferManager: ObservableObject {
             if let s = b["data"] as? String, let data = Data(base64Encoded: s) {
                 h.write(data)
                 update(id) { $0.done += Int64(data.count) }
+                if var bytes = pullBytes[id] {
+                    bytes.done += Int64(data.count)
+                    pullBytes[id] = bytes
+                    if bytes.size > 0, let rid = pullIds[id] { pullProgress[rid]?(min(1, Double(bytes.done) / Double(bytes.size))) }
+                }
             }
             if b["last"] as? Bool == true {
                 try? h.close()
                 handles[id] = nil
                 if purpose == "drag" {
-                    if let rid = pullIds.removeValue(forKey: id) { pulls.removeValue(forKey: rid)?.resume(returning: url) }
+                    pullBytes[id] = nil
+                    if let rid = pullIds.removeValue(forKey: id) {
+                        pullProgress[rid] = nil
+                        pulls.removeValue(forKey: rid)?.resume(returning: url)
+                    }
                     return
                 }
                 update(id) { $0.finished = true }
@@ -139,17 +152,26 @@ final class TransferManager: ObservableObject {
 
     /// Fetches a phone file for a drag to Finder. [request] sends the fetch with
     /// the given request id; the result is a temp file, or nil if none came.
-    func pull(fallbackKey: String, timeout: TimeInterval = 600, _ request: (String) -> Void) async -> URL? {
+    func pull(fallbackKey: String, timeout: TimeInterval = 600, progress: (@MainActor (Double) -> Void)? = nil,
+              _ request: (String) -> Void) async -> URL? {
         let rid = UUID().uuidString
         return await withCheckedContinuation { (c: CheckedContinuation<URL?, Never>) in
             pulls[rid] = c
             pullFallbacks[fallbackKey] = rid
+            if let progress { pullProgress[rid] = progress }
             request(rid)
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) { [weak self] in
+                self?.pullProgress[rid] = nil
                 self?.pulls.removeValue(forKey: rid)?.resume(returning: nil)
                 self?.pullFallbacks = self?.pullFallbacks.filter { $0.value != rid } ?? [:]
             }
         }
+    }
+
+    /// Copies a file already on this Mac (a preview) into Downloads › McAnLink.
+    func saveCopy(of source: URL, name: String) -> URL? {
+        let url = uniqueURL(for: name)
+        do { try FileManager.default.copyItem(at: source, to: url); return url } catch { return nil }
     }
 
     /// Sends files to the phone: Download/McAnLink by default, the gallery,

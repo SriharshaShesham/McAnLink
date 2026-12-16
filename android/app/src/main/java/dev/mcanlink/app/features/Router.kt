@@ -30,6 +30,7 @@ object Router {
         if (SettingsStore.isEnabled(Feature.PHOTOS)) {
             add("FILES"); add("PHOTOS")
             if (Permissions.isDirectBuild) add("BROWSE_FILES")
+            add("DELETE")   // photos_delete, and files_delete where browsing is allowed
         }
         if (SettingsStore.isEnabled(Feature.MESSAGES) && Permissions.isDirectBuild) add("SMS")
         if (SettingsStore.isEnabled(Feature.CALLS) && Permissions.isDirectBuild) add("CALLS")
@@ -88,6 +89,10 @@ object Router {
                 "phone_file_fetch" ->
                     if (SettingsStore.isEnabled(Feature.PHOTOS)) FileBrowser.fetch(context, session, body.optString("path"), body.optString("purpose", "file"), body.optString("request_id"))
                 "open_files_setup" -> ControlSetup.promptFiles(context)
+                "photos_delete" ->
+                    if (SettingsStore.isEnabled(Feature.PHOTOS)) DeleteFeature.deletePhotos(context, session, body.optJSONArray("media_ids").longs(), id)
+                "files_delete" ->
+                    if (SettingsStore.isEnabled(Feature.PHOTOS)) FileBrowser.delete(context, session, body.optJSONArray("paths").strings(), id)
                 "photo_fetch" ->
                     if (SettingsStore.isEnabled(Feature.PHOTOS)) TransferFeature.sendPhoto(context, session, body.optLong("media_id"), body.optString("purpose", "photo"), body.optString("request_id"))
 
@@ -180,3 +185,6 @@ object ControlSetup {
             "Tap to allow your Mac to tap and type on this phone.", open, dev.mcanlink.app.service.Channels.ALERTS)
     }
 }
+
+private fun org.json.JSONArray?.longs(): List<Long> = if (this == null) emptyList() else List(length()) { optLong(it) }.filter { it > 0 }
+private fun org.json.JSONArray?.strings(): List<String> = if (this == null) emptyList() else List(length()) { optString(it) }.filter { it.isNotBlank() }
