@@ -208,6 +208,8 @@ final class AppModel: ObservableObject {
     @Published var contactsPermission: Bool?
     @Published var phonePermissions: [PhonePermission] = []
     @Published var adbWifi = AdbWifiState()
+    /// Callers waiting on the one wireless-debugging connect in flight; nil when none runs.
+    var wirelessWaiters: [@MainActor (Bool) -> Void]?
     @Published var wirelessSteps: [SetupStep] = []
     /// adb serial of a phone whose McAnLink link is switched off (it can be turned on from here).
     @Published var phoneLinkOff: String?
@@ -379,6 +381,8 @@ final class AppModel: ObservableObject {
         closeScreen(keepWanted: !userDisconnected)
         if !screenViaAdb { screenActive = false }
         callState = nil
+        // The phone re-sends it on the next link; a stale "on" would hide the off-to-on change.
+        adbWifi = AdbWifiState()
         status = reason ?? "Disconnected"
         if wasConnected || reconnectAttempts < 6, !userDisconnected, settings.autoConnect {
             reconnectAttempts += 1

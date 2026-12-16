@@ -22,6 +22,14 @@ func runTool(_ path: String, _ args: [String], timeout: TimeInterval = 20) -> (s
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }
 
+/// Runs blocking work (such as `runTool`) on a GCD thread and awaits it, so a
+/// slow adb call never holds one of the few threads Swift tasks share.
+func offThePool<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+    await withCheckedContinuation { c in
+        DispatchQueue.global(qos: .utility).async { c.resume(returning: work()) }
+    }
+}
+
 /// Finds a Homebrew or system tool by name.
 func findTool(_ name: String) -> String? {
     ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/usr/sbin",

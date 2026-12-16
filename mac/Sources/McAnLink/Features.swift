@@ -246,7 +246,7 @@ final class PowerMode: ObservableObject {
         guard let adb = adbPath else { devices = []; return }
         let known = serialNumbers
         Task.detached { [weak self] in
-            let (list, names) = Self.scan(adb: adb, known: known)
+            let (list, names) = await offThePool { Self.scan(adb: adb, known: known) }
             await self?.apply(list, names)
         }
     }

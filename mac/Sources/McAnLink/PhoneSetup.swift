@@ -63,8 +63,12 @@ extension AppModel {
             }
             if phonePermissions.first(where: { $0.kind == "CONTACTS" })?.granted == true, contactsPermission == false { requestContacts() }
         case "adb_wifi_state":
+            let wasOn = adbWifi.on
             adbWifi = AdbWifiState(manageable: b["manageable"] as? Bool ?? false, on: b["on"] as? Bool ?? false, keepOn: b["keep_on"] as? Bool ?? true)
-            if adbWifi.on { connectWirelessDebugging(quiet: true) }
+            // Only when it has just come on, and without asking the phone again:
+            // the phone answers every adb_wifi_request with this message, so
+            // asking here looped forever while the Mac couldn't connect.
+            if adbWifi.on && !wasOn { connectWirelessDebugging(quiet: true, askPhone: false) }
         default:
             return false
         }
@@ -157,27 +161,37 @@ extension AppModel {
     }
 
     /// Joins the phone's wireless debugging when it's on and not yet connected.
-    func connectWirelessDebugging(quiet: Bool, then: (@MainActor (Bool) -> Void)? = nil) {
+    /// One attempt runs at a time; later callers wait for its result.
+    /// `askPhone`: ask the phone to switch it on first (it does when Android turned it off).
+    func connectWirelessDebugging(quiet: Bool, askPhone: Bool = true, then: (@MainActor (Bool) -> Void)? = nil) {
         guard let adb = power.adbPath ?? findTool("adb") else { then?(false); return }
         let serial = UserDefaults.standard.string(forKey: "adbSerial")
         if adbOverWifi || (serial == nil && !power.devices.isEmpty) { then?(true); return }
-        // The phone switches it back on if Android turned it off.
-        send("adb_wifi_request")
+        if wirelessWaiters != nil {
+            if let then { wirelessWaiters?.append(then) }
+            return
+        }
+        wirelessWaiters = then.map { [$0] } ?? []
+        if askPhone { send("adb_wifi_request") }
         Task.detached { [weak self] in
-            var address: String?
-            for attempt in 0..<4 {
-                if attempt > 0 { try? await Task.sleep(nanoseconds: 800_000_000) }
-                address = PowerMode.connectWireless(adb: adb, serial: serial)
-                if address != nil { break }
+            // adb blocks while it waits, so it runs on a GCD thread, not Swift's small task pool.
+            let address = await offThePool {
+                for attempt in 0..<4 {
+                    if attempt > 0 { Thread.sleep(forTimeInterval: 0.8) }
+                    if let a = PowerMode.connectWireless(adb: adb, serial: serial) { return Optional(a) }
+                }
+                return nil
             }
-            await self?.wirelessConnectFinished(ok: address != nil, quiet: quiet, then: then)
+            await self?.wirelessConnectFinished(ok: address != nil, quiet: quiet)
         }
     }
 
-    private func wirelessConnectFinished(ok: Bool, quiet: Bool, then: (@MainActor (Bool) -> Void)?) {
-        power.refresh()
+    private func wirelessConnectFinished(ok: Bool, quiet: Bool) {
+        let waiters = wirelessWaiters ?? []
+        wirelessWaiters = nil
+        power.refreshInBackground()
         if !ok && !quiet { flash("Couldn't reach the phone's wireless debugging") }
-        then?(ok)
+        waiters.forEach { $0(ok) }
     }
 
     // MARK: Camera
