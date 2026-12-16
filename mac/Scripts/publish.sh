@@ -21,6 +21,10 @@ out=$(mktemp -d)
 if [[ "$channel" == nightly ]]; then label="$version-nightly.$build"; else label="$version"; fi
 cp android/app/build/outputs/apk/direct/debug/app-direct-debug.apk "$out/McAnLink-$label-android-direct.apk"
 ditto -c -k --keepParent mac/McAnLink.app "$out/McAnLink-$label-macOS.zip"
+# The zip is what ships; drop the local build so it can't be opened by mistake
+# in place of the installed app (they share a bundle id).
+pkill -f "$PWD/mac/McAnLink.app/Contents/MacOS/McAnLink" 2>/dev/null || true
+rm -rf mac/McAnLink.app
 (cd "$out" && shasum -a 256 McAnLink-* > SHA256SUMS.txt)
 
 if [[ "$channel" == nightly ]]; then
