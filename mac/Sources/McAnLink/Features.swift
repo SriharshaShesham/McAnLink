@@ -1,3 +1,4 @@
+import os
 import AppKit
 import ApplicationServices
 import CryptoKit
@@ -222,6 +223,9 @@ enum ForwardResult { case success(Int), failure(String) }
 /// Full control, app windows, camera and USB linking through Android's
 /// debugging bridge. Uses Homebrew's `adb` and `scrcpy` (Apache-2.0) when
 /// installed; nothing here is required for the normal link.
+/// A wireless debugging attempt: the address on success, else why it failed.
+struct WirelessAttempt: Sendable { let address: String?; let problem: String? }
+
 @MainActor
 final class PowerMode: ObservableObject {
     @Published var adbPath = findTool("adb")
@@ -280,16 +284,87 @@ final class PowerMode: ObservableObject {
     nonisolated static func isUSB(_ serial: String) -> Bool { !serial.contains(":") && !serial.contains("._tcp") }
     nonisolated private static func rank(_ serial: String) -> Int { isUSB(serial) ? 0 : serial.contains("._tcp") ? 1 : 2 }
 
-    /// Finds the phone's wireless debugging over mDNS and connects (TLS; this
-    /// Mac's adb key is already allowed). Returns "ip:port", or nil.
+    /// Finds the phone's wireless debugging and connects (TLS; this Mac's adb
+    /// key is already allowed). Returns "ip:port", or nil.
     nonisolated static func connectWireless(adb: String, serial: String?) -> String? {
+        tryWireless(adb: adb, serial: serial).address
+    }
+
+    /// Like `connectWireless`, saying why it failed.
+    nonisolated static func tryWireless(adb: String, serial: String?) -> WirelessAttempt {
+        guard let address = wirelessAddress(adb: adb, serial: serial) else {
+            return WirelessAttempt(address: nil, problem: "The phone's wireless debugging didn't show up on this network. "
+                                   + "Check it's on (Developer options) and both are on the same Wi-Fi.")
+        }
+        var out = runTool(adb, ["connect", address], timeout: 8).output
+        if out.contains("connected to") { return WirelessAttempt(address: address, problem: nil) }
+        // An adb server that has run for a long time can lose Local Network
+        // access (say, the app that started it was removed): it then gets "No
+        // route to host" although this Mac reaches the phone. Restart it once,
+        // from McAnLink, and try again.
+        if out.contains("No route to host") || out.contains("not permitted"), restartServerOnce(adb) {
+            out = runTool(adb, ["connect", address], timeout: 8).output
+            if out.contains("connected to") { return WirelessAttempt(address: address, problem: nil) }
+        }
+        let why = out.trimmingCharacters(in: .whitespacesAndNewlines)
+        return WirelessAttempt(address: nil, problem: "adb couldn't connect to \(address)" + (why.isEmpty ? "" : ": \(why)"))
+    }
+
+    /// "ip:port" of the phone's wireless debugging: from adb's own mDNS, or,
+    /// when that lists nothing (it can miss phones macOS sees), from Bonjour.
+    nonisolated static func wirelessAddress(adb: String, serial: String?) -> String? {
         let lines = runTool(adb, ["mdns", "services"], timeout: 5).output.split(separator: "\n")
             .filter { $0.contains("_adb-tls-connect._tcp") }
-        let match = lines.first { line in serial.map { line.contains("adb-\($0)-") } ?? (lines.count == 1) }
-        guard let match, let address = match.split(whereSeparator: { $0 == "\t" || $0 == " " }).last.map(String.init) else { return nil }
-        let r = runTool(adb, ["connect", address], timeout: 8).output
-        return r.contains("connected to") ? address : nil
+        if let match = lines.first(where: { line in serial.map { line.contains("adb-\($0)-") } ?? (lines.count == 1) }),
+           let address = match.split(whereSeparator: { $0 == "\t" || $0 == " " }).last.map(String.init) {
+            return address
+        }
+        return bonjourAddress(serial: serial)
     }
+
+    /// Browses and resolves `_adb-tls-connect._tcp` with dns-sd (it runs until
+    /// stopped, so each call is cut off after two seconds).
+    nonisolated static func bonjourAddress(serial: String?) -> String? {
+        let type = "_adb-tls-connect._tcp"
+        let names = runTool("/usr/bin/dns-sd", ["-B", type, "local"], timeout: 2).output.split(separator: "\n")
+            .compactMap { line -> String? in
+                guard line.contains(" Add "), let r = line.range(of: type + ". ") else { return nil }
+                return String(line[r.upperBound...]).trimmingCharacters(in: .whitespaces)
+            }
+        let unique = Array(Set(names))
+        guard let name = unique.first(where: { n in serial.map { n.contains("adb-\($0)-") } ?? (unique.count == 1) }) else { return nil }
+        let resolved = runTool("/usr/bin/dns-sd", ["-L", name, type, "local"], timeout: 2).output
+        guard let r = resolved.range(of: #"can be reached at (\S+):(\d+)"#, options: .regularExpression) else { return nil }
+        let hostPort = resolved[r].replacingOccurrences(of: "can be reached at ", with: "")
+        guard let colon = hostPort.lastIndex(of: ":") else { return nil }
+        let host = String(hostPort[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "."))
+        let port = hostPort[hostPort.index(after: colon)...]
+        return ipv4(of: host).map { "\($0):\(port)" }
+    }
+
+    nonisolated static func ipv4(of host: String) -> String? {
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_STREAM
+        var res: UnsafeMutablePointer<addrinfo>?
+        guard getaddrinfo(host, nil, &hints, &res) == 0, let first = res else { return nil }
+        defer { freeaddrinfo(res) }
+        var buf = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
+        first.pointee.ai_addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { sin in
+            var a = sin.pointee.sin_addr
+            _ = inet_ntop(AF_INET, &a, &buf, socklen_t(INET_ADDRSTRLEN))
+        }
+        return String(cString: buf)
+    }
+
+    /// Restarts the adb server at most once per run (it drops other adb sessions).
+    nonisolated static func restartServerOnce(_ adb: String) -> Bool {
+        let first = serverRestarted.withLock { done in defer { done = true }; return !done }
+        guard first else { return false }
+        runTool(adb, ["kill-server"], timeout: 10)
+        return runTool(adb, ["start-server"], timeout: 20).status == 0
+    }
+    nonisolated private static let serverRestarted = OSAllocatedUnfairLock(initialState: false)
 
     nonisolated func forwardLinkPort() async -> ForwardResult {
         guard let adb = await MainActor.run(body: { findTool("adb") }) else {

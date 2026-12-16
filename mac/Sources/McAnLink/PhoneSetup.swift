@@ -138,13 +138,14 @@ extension AppModel {
             if !serial.isEmpty { UserDefaults.standard.set(serial, forKey: "adbSerial") }
             await self?.send("adb_wifi_keep", ["on": true])
             await step(3, .running)
-            var address: String?
+            var attempt = WirelessAttempt(address: nil, problem: nil)
             for _ in 0..<20 {
-                address = PowerMode.connectWireless(adb: adb, serial: serial)
-                if address != nil { break }
+                attempt = await offThePool { PowerMode.tryWireless(adb: adb, serial: serial) }
+                if attempt.address != nil { break }
                 try? await Task.sleep(nanoseconds: 700_000_000)
             }
-            await step(3, address != nil ? .done : .failed, address ?? "The phone didn't appear on Wi-Fi. Is it on the same network as this Mac?")
+            let address = attempt.address
+            await step(3, address != nil ? .done : .failed, address ?? attempt.problem ?? "The phone didn't appear on Wi-Fi. Is it on the same network as this Mac?")
             await self?.wirelessSetupFinished(ok: address != nil)
         }
     }

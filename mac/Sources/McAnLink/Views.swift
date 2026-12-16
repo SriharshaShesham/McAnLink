@@ -124,6 +124,7 @@ struct MenuBarPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             header
+            UpdateBanner(updater: model.updater)
             if model.phone == nil { disconnected } else { connected }
             if let toast = model.toast {
                 Text(toast).font(PFont.caption).foregroundStyle(Peacock.onOrange)

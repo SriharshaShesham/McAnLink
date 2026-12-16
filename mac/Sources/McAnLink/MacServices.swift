@@ -17,7 +17,8 @@ func runTool(_ path: String, _ args: [String], timeout: TimeInterval = 20) -> (s
     do { try process.run() } catch { return (-1, "\(error)") }
     let deadline = Date().addingTimeInterval(timeout)
     while process.isRunning && Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-    if process.isRunning { process.terminate() }
+    // terminationStatus throws while the process still runs, so wait for it to go.
+    if process.isRunning { process.terminate(); process.waitUntilExit() }
     let data = pipe.fileHandleForReading.readDataToEndOfFile()
     return (process.terminationStatus, String(decoding: data, as: UTF8.self))
 }
@@ -53,6 +54,8 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, @unche
     var onCall: ((Bool) -> Void)?
     var onOpenApp: (() -> Void)?
     var onCopyCode: ((String) -> Void)?
+    /// A click on the "Update available" notification: true for its Update Now button.
+    var onUpdate: ((Bool) -> Void)?
 
     func setUp() {
         guard let center else { return }
@@ -76,6 +79,10 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, @unche
             UNNotificationCategory(identifier: "phone.code", actions: [copy], intentIdentifiers: [], options: closes),
             UNNotificationCategory(identifier: "phone.call", actions: [answer, decline], intentIdentifiers: []),
             UNNotificationCategory(identifier: "phone.link", actions: [open], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "app.update",
+                                   actions: [UNNotificationAction(identifier: "update_now", title: "Update Now", options: [.foreground]),
+                                             UNNotificationAction(identifier: "later", title: "Later", options: [])],
+                                   intentIdentifiers: []),
         ])
     }
 
@@ -158,6 +165,23 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, @unche
         center.add(UNNotificationRequest(identifier: "call", content: content, trigger: nil))
     }
 
+    /// "Update available", like the phone's: Update Now installs, a click shows the notes.
+    func updateAvailable(version: String, notes: String) {
+        guard let center else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Update available"
+        content.subtitle = "McAnLink \(version)"
+        content.body = notes.components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: " #*-")) }
+            .first { !$0.isEmpty && !$0.lowercased().hasPrefix("mcanlink ") } ?? "A new version of McAnLink is ready to install."
+        content.categoryIdentifier = "app.update"
+        content.userInfo = ["kind": "update"]
+        content.sound = .default
+        center.add(UNNotificationRequest(identifier: "update", content: content, trigger: nil))
+    }
+
+    func clearUpdate() { center?.removeDeliveredNotifications(withIdentifiers: ["update"]) }
+
     func clearCall() { center?.removeDeliveredNotifications(withIdentifiers: ["call"]) }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
@@ -179,6 +203,9 @@ final class MacNotifications: NSObject, UNUserNotificationCenterDelegate, @unche
             if let code = info["code"] as? String { onCopyCode?(code) }
         case ("call", "answer"): onCall?(true)
         case ("call", "decline"): onCall?(false)
+        case ("update", "update_now"): onUpdate?(true)
+        case ("update", UNNotificationDefaultActionIdentifier): onUpdate?(false)
+        case ("update", _): break
         case ("link", _):
             if let s = info["url"] as? String, let url = URL(string: s) { onOpenURL?(url) }
         default:

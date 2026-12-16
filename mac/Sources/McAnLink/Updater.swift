@@ -66,9 +66,10 @@ final class Updater: ObservableObject {
             let isFresh = available != best
             available = best
             status = "Version \(best.version) is available"
+            // Like the phone: a notification once per new version; clicking it shows the notes.
             if isFresh && !userInitiated && UserDefaults.standard.string(forKey: "updatePrompted") != best.version {
                 UserDefaults.standard.set(best.version, forKey: "updatePrompted")
-                prompt(best)
+                MacNotifications.shared.updateAvailable(version: best.version, notes: best.notes)
             }
         } catch {
             status = "Couldn't reach GitHub"
@@ -115,6 +116,7 @@ final class Updater: ObservableObject {
     func install() async {
         guard let r = available, !installing else { return }
         installing = true
+        MacNotifications.shared.clearUpdate()
         status = "Downloading \(r.version)…"
         defer { installing = false }
         do {

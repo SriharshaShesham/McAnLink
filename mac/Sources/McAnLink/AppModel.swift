@@ -1003,6 +1003,12 @@ final class AppModel: ObservableObject {
         n.onCall = { [weak self] answer in Task { @MainActor in answer ? self?.answerCall() : self?.endCall() } }
         n.onOpenApp = { Task { @MainActor in AppDelegate.shared?.showMainWindow() } }
         n.onCopyCode = { [weak self] code in Task { @MainActor in self?.copyCode(code) } }
+        n.onUpdate = { [weak self] now in
+            Task { @MainActor in
+                guard let updater = self?.updater, let r = updater.available else { return }
+                if now { await updater.install() } else { updater.prompt(r) }
+            }
+        }
         n.onProblem = { [weak self] problem in Task { @MainActor in self?.macNotificationProblem = problem } }
         // The person may change the setting in System Settings and come back.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
