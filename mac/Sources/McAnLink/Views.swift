@@ -435,24 +435,28 @@ struct SidebarColumn: View {
     var body: some View {
         // Custom rows instead of a List so the selection uses the peacock
         // highlight rather than the system's blue accent.
-        ScrollView {
-            VStack(spacing: 3) {
-                ForEach(Section.allCases.filter { $0 != .settings }) { section in
-                    SidebarRow(section: section, selected: (nav.selection ?? .home) == section,
-                               badge: section == .notifications ? model.notifications.count : 0) {
-                        nav.selection = section
+        // The header and Settings sit in a plain VStack around the ScrollView,
+        // not in its safeAreaInsets: a ScrollView that starts under the
+        // transparent title bar had its top inset applied twice when drawn, so
+        // the rows appeared ~160 pt below where hover and clicks hit them.
+        VStack(spacing: 0) {
+            PhoneHeader().padding(12)
+            ScrollView {
+                VStack(spacing: 3) {
+                    ForEach(Section.allCases.filter { $0 != .settings }) { section in
+                        SidebarRow(section: section, selected: (nav.selection ?? .home) == section,
+                                   badge: section == .notifications ? model.notifications.count : 0) {
+                            nav.selection = section
+                        }
                     }
                 }
+                .padding(.horizontal, 10)
             }
-            .padding(.horizontal, 10)
-        }
-        .background(Peacock.sidebar)
-        .navigationSplitViewColumnWidth(min: 230, ideal: 248)
-        .safeAreaInset(edge: .top) { PhoneHeader().padding(12) }
-        .safeAreaInset(edge: .bottom) {
             SidebarRow(section: .settings, selected: nav.selection == .settings, badge: 0) { nav.selection = .settings }
                 .padding(.horizontal, 10).padding(.bottom, 12)
         }
+        .background(Peacock.sidebar)
+        .navigationSplitViewColumnWidth(min: 230, ideal: 248)
     }
 }
 
