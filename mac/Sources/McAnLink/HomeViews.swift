@@ -348,8 +348,8 @@ struct WirelessSetupCard: View {
                 .font(PFont.callout).foregroundStyle(Peacock.orangeText)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
-                Chip(text: usb ? "USB connected" : "USB not connected", symbol: "cable.connector",
-                     tint: usb ? Peacock.okText : Peacock.muted)
+                Chip(text: usb ? "USB connected" : "Phone not connected by USB", symbol: "cable.connector",
+                     tint: usb ? Peacock.okText : Peacock.orangeText)
                 Chip(text: wifiText, symbol: "wifi", tint: model.adbOverWifi ? Peacock.okText : Peacock.muted)
                 Chip(text: "Only this Mac", symbol: "lock.fill", tint: Peacock.goldLight)
             }
@@ -384,14 +384,17 @@ struct WirelessSetupCard: View {
                     }
                 }
             }
+            if model.wirelessSetupWaiting { connectChecklist }
             HStack(spacing: 12) {
-                Button(model.adbOverWifi ? "Set up again" : "Set up now") { model.setUpWirelessDebugging() }
+                Button(model.adbOverWifi ? "Set up again" : "Set up now") { model.beginWirelessSetup() }
                     .buttonStyle(PeacockPrimaryButtonStyle())
-                    .disabled(!usb)
-                if !usb {
-                    Text(model.adbOverWifi ? "Connected over Wi-Fi. Plug in USB only to set up again."
-                         : "Plug the phone in with USB once and allow USB debugging.")
+                    .disabled(model.wirelessSetupWaiting)
+                    .help(model.power.devices.isEmpty ? "Shows how to connect the phone, then sets up as soon as it's connected" : "Sets up wireless debugging now")
+                if model.power.devices.isEmpty && !model.wirelessSetupWaiting {
+                    Text("Needs the phone on a USB cable once. Click to see how.")
                         .font(PFont.caption).foregroundStyle(Peacock.muted)
+                } else if model.adbOverWifi && !usb {
+                    Text("Connected over Wi-Fi.").font(PFont.caption).foregroundStyle(Peacock.muted)
                 }
                 Spacer()
                 if model.adbWifi.manageable {
@@ -406,6 +409,33 @@ struct WirelessSetupCard: View {
     }
 
     private var usb: Bool { model.power.devices.contains(where: PowerMode.isUSB) }
+
+    /// Shown after "Set up now" while no phone is connected; setup starts by itself once it is.
+    private var connectChecklist: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text("Waiting for your phone…").font(PFont.headline)
+                Spacer()
+                Button("Cancel") { model.cancelWirelessSetupWait() }.buttonStyle(.plain).foregroundStyle(Peacock.goldLight)
+            }
+            checklistStep(1, "Plug the phone into this Mac with a USB cable.")
+            checklistStep(2, "Turn on USB debugging on the phone: Settings › About phone › Software information, tap Build number seven times, then Settings › Developer options › USB debugging.")
+            checklistStep(3, "On the phone, tap Allow on \u{201C}Allow USB debugging?\u{201D} (tick Always allow from this computer).")
+            Text("Setup starts by itself as soon as the phone is connected.").font(PFont.caption).foregroundStyle(Peacock.muted)
+        }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Peacock.orange.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Peacock.orange.opacity(0.45)))
+    }
+
+    private func checklistStep(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 8) {
+            Text("\(n)").font(PFont.caption.weight(.bold)).foregroundStyle(Peacock.onOrange)
+                .frame(width: 20, height: 20).background(Circle().fill(Peacock.action))
+            Text(text).font(PFont.callout).fixedSize(horizontal: false, vertical: true)
+        }
+    }
     private var wifiText: String {
         model.adbOverWifi ? "Wireless debugging: connected" : model.adbWifi.on ? "Wireless debugging: on" : "Wireless debugging: off"
     }

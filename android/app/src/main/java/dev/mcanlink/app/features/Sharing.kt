@@ -29,6 +29,7 @@ object ClipboardFeature {
         private set
 
     fun setFromMac(context: Context, body: JSONObject) {
+        if (!SettingsStore.clipboardToPhone) return
         val text = body.optString("text").takeIf { it.isNotEmpty() }
         val image = body.optString("image_png").takeIf { it.isNotEmpty() }
         mainHandler.post {
@@ -52,7 +53,7 @@ object ClipboardFeature {
 
     /** Called from a foreground UI (tile, notification action, share sheet). */
     fun sendToMac(context: Context, text: String): Boolean {
-        if (!SettingsStore.isEnabled(Feature.CLIPBOARD) || text.isEmpty() || text == lastFromMac) return false
+        if (!SettingsStore.isEnabled(Feature.CLIPBOARD) || !SettingsStore.clipboardToMac || text.isEmpty() || text == lastFromMac) return false
         broadcast("clipboard_set", JSONObject().put("text", text.take(256 * 1024)))
         return true
     }

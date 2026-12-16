@@ -116,11 +116,41 @@ func image(fromBase64 s: Any?) -> NSImage? {
     return NSImage(data: data)
 }
 
+/// Which way copies travel between the Mac and the phone.
+enum ClipboardMode: String, CaseIterable, Identifiable {
+    case both, toMac, toPhone, off
+    var id: String { rawValue }
+    var toPhone: Bool { self == .both || self == .toPhone }
+    var toMac: Bool { self == .both || self == .toMac }
+    var label: String {
+        switch self { case .both: "Both ways"; case .toMac: "Phone → Mac"; case .toPhone: "Mac → phone"; case .off: "Off" }
+    }
+    var symbol: String {
+        switch self { case .both: "arrow.left.arrow.right"; case .toMac: "arrow.down.left"; case .toPhone: "arrow.up.right"; case .off: "nosign" }
+    }
+    var detail: String {
+        switch self {
+        case .both: "What you copy on either device can be pasted on the other."
+        case .toMac: "Copies on the phone come to this Mac; Mac copies stay here."
+        case .toPhone: "Copies on this Mac go to the phone; phone copies stay there."
+        case .off: "Nothing is shared. Each device keeps its own clipboard."
+        }
+    }
+}
+
+/// A copy that went between the devices; kept in memory only, never saved.
+struct Clip: Identifiable, Equatable {
+    let id = UUID()
+    let text: String
+    let fromPhone: Bool
+    let date = Date()
+}
+
 /// User settings stored in UserDefaults.
 final class MacSettings: ObservableObject {
     private let d = UserDefaults.standard
     @Published var showMacNotifications: Bool { didSet { d.set(showMacNotifications, forKey: "showMacNotifications") } }
-    @Published var syncClipboard: Bool { didSet { d.set(syncClipboard, forKey: "syncClipboard") } }
+    @Published var clipboardMode: ClipboardMode { didSet { d.set(clipboardMode.rawValue, forKey: "clipboardMode") } }
     @Published var autoConnect: Bool { didSet { d.set(autoConnect, forKey: "autoConnect") } }
     @Published var openLinksAutomatically: Bool { didSet { d.set(openLinksAutomatically, forKey: "openLinksAutomatically") } }
     @Published var lockWhenAway: Bool { didSet { d.set(lockWhenAway, forKey: "lockWhenAway") } }
@@ -139,7 +169,9 @@ final class MacSettings: ObservableObject {
     init() {
         d.register(defaults: ["showMacNotifications": true, "syncClipboard": true, "autoConnect": true, "screenOverAdb": true, "appearance": "dark"])
         showMacNotifications = d.bool(forKey: "showMacNotifications")
-        syncClipboard = d.bool(forKey: "syncClipboard")
+        // Before 1.0.4 there was one switch for Mac → phone; phone → Mac was always on.
+        clipboardMode = ClipboardMode(rawValue: d.string(forKey: "clipboardMode") ?? "")
+            ?? (d.bool(forKey: "syncClipboard") ? .both : .toMac)
         autoConnect = d.bool(forKey: "autoConnect")
         openLinksAutomatically = d.bool(forKey: "openLinksAutomatically")
         lockWhenAway = d.bool(forKey: "lockWhenAway")
@@ -179,6 +211,8 @@ final class AppModel: ObservableObject {
     @Published var phoneFiles: [PhoneFile] = []
     /// Photos and videos the phone is deleting (or waiting to confirm).
     @Published var deletingPhotos: Set<Int64> = []
+    /// The last 20 copies between the devices, newest first (memory only).
+    @Published var recentClips: [Clip] = []
     let previews = PreviewCache()
     @Published var phoneFilesError: String?
     @Published var phoneFilesLoading = false
@@ -218,6 +252,8 @@ final class AppModel: ObservableObject {
     /// Callers waiting on the one wireless-debugging connect in flight; nil when none runs.
     var wirelessWaiters: [@MainActor (Bool) -> Void]?
     @Published var wirelessSteps: [SetupStep] = []
+    /// "Set up now" was clicked with no phone on adb: the card shows how to connect one.
+    @Published var wirelessSetupWaiting = false
     /// adb serial of a phone whose McAnLink link is switched off (it can be turned on from here).
     @Published var phoneLinkOff: String?
     @Published var turningLinkOn = false
@@ -425,6 +461,7 @@ final class AppModel: ObservableObject {
             notifications = []
             liveUpdates = []
             startPing()
+            sendClipboardMode()
             // Rejoin a share that is still running; never raise a new prompt on the phone.
             if screenWanted && !screenViaAdb { renderer.reset(); send("screen_start", ["max_size": 1600, "bitrate_kbps": 8000, "resume_only": true]) }
         case .message(let type, let body, _):
@@ -501,7 +538,8 @@ final class AppModel: ObservableObject {
         case "live_update_ended":
             liveUpdates.removeAll { $0.id == b["key"] as? String }
         case "clipboard_set":
-            if let text = b["text"] as? String, !text.isEmpty {
+            if settings.clipboardMode.toMac, let text = b["text"] as? String, !text.isEmpty {
+                remember(text, fromPhone: true)
                 let pb = NSPasteboard.general
                 pb.clearContents()
                 pb.setString(text, forType: .string)
@@ -1061,14 +1099,48 @@ final class AppModel: ObservableObject {
         let pb = NSPasteboard.general
         guard pb.changeCount != lastChangeCount else { return }
         lastChangeCount = pb.changeCount
-        guard settings.syncClipboard, has("CLIPBOARD_TO_PHONE"),
+        guard settings.clipboardMode.toPhone, has("CLIPBOARD_TO_PHONE"),
               let text = pb.string(forType: .string), !text.isEmpty, text.count < 200_000 else { return }
         send("clipboard_set", ["text": text])
+        remember(text, fromPhone: false)
+    }
+
+    func setClipboardMode(_ mode: ClipboardMode) {
+        settings.clipboardMode = mode
+        objectWillChange.send()
+        sendClipboardMode()
+    }
+
+    /// Tells the phone which way to share, so it stops sending (or ignores) the other way.
+    private func sendClipboardMode() {
+        let m = settings.clipboardMode
+        send("clipboard_mode", ["to_phone": m.toPhone, "to_mac": m.toMac])
+    }
+
+    private func remember(_ text: String, fromPhone: Bool) {
+        if recentClips.first?.text == text { return }
+        recentClips.insert(Clip(text: text, fromPhone: fromPhone), at: 0)
+        if recentClips.count > 20 { recentClips.removeLast(recentClips.count - 20) }
+    }
+
+    /// Puts a recent clip back on this Mac's clipboard (not sent on to the phone).
+    func copyToMac(_ clip: Clip) {
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(clip.text, forType: .string)
+        lastChangeCount = pb.changeCount
+        flash("Copied")
+    }
+
+    func sendToPhone(_ clip: Clip) {
+        send("clipboard_set", ["text": clip.text])
+        flash("Sent to the phone's clipboard")
     }
 
     func pasteMacClipboardToPhone() {
         guard let text = NSPasteboard.general.string(forType: .string) else { flash("The Mac clipboard has no text"); return }
         send("clipboard_set", ["text": text])
+        remember(text, fromPhone: false)
         flash("Sent the clipboard to your phone")
     }
 

@@ -22,13 +22,20 @@ struct Pill: View {
 }
 
 struct PeacockSecondaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(PFont.body.weight(.semibold))
-            .foregroundStyle(Peacock.ivory)
-            .padding(.horizontal, 14).padding(.vertical, 7)
-            .background(Peacock.gold.opacity(configuration.isPressed ? 0.18 : 0.08), in: Capsule())
-            .overlay(Capsule().strokeBorder(Peacock.gold.opacity(0.5)))
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+    private struct Styled: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(PFont.body.weight(.semibold))
+                .foregroundStyle(Peacock.ivory)
+                .padding(.horizontal, 14).padding(.vertical, 7)
+                .background(Peacock.gold.opacity(configuration.isPressed ? 0.18 : 0.08), in: Capsule())
+                .overlay(Capsule().strokeBorder(Peacock.gold.opacity(0.5)))
+                .opacity(enabled ? 1 : 0.4)
+        }
     }
 }
 
@@ -240,6 +247,9 @@ struct MenuBarPanel: View {
                         Button("Add a sketch") { model.insertFromPhone("sketch") }
                         Divider()
                         Button("Send Mac clipboard to phone") { model.pasteMacClipboardToPhone() }
+                        Picker("Share the clipboard", selection: Binding(get: { model.settings.clipboardMode }, set: { model.setClipboardMode($0) })) {
+                            ForEach(ClipboardMode.allCases) { Label($0.label, systemImage: $0.symbol).tag($0) }
+                        }
                         Button("Show phone screen") { AppDelegate.shared?.showMainWindow(section: .screen) }
                     } label: { Image(systemName: "plus.circle") }
                         .menuStyle(.borderlessButton).fixedSize()
@@ -384,6 +394,7 @@ enum Section: String, CaseIterable, Identifiable {
     case calls = "Calls"
     case photos = "Photos"
     case files = "Files"
+    case clipboard = "Clipboard"
     case screen = "Phone screen"
     case apps = "Apps"
     case settings = "Settings"
@@ -398,6 +409,7 @@ enum Section: String, CaseIterable, Identifiable {
         case .calls: "phone"
         case .photos: "photo.on.rectangle"
         case .files: "folder"
+        case .clipboard: "doc.on.clipboard"
         case .screen: "iphone.gen3"
         case .apps: "square.grid.2x2"
         case .home: "house"
@@ -485,6 +497,7 @@ struct DetailColumn: View {
             case .calls: CallsPane()
             case .photos: PhotosPane()
             case .files: FilesPane()
+            case .clipboard: ClipboardPane()
             case .screen: ScreenPane()
             case .apps: AppsPane()
             }

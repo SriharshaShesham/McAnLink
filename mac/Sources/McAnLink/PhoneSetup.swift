@@ -111,8 +111,9 @@ extension AppModel {
         guard let adb = power.adbPath else {
             flash("Install Android platform tools first: brew install --cask android-platform-tools"); return
         }
-        guard let usb = power.devices.first(where: PowerMode.isUSB) else {
-            flash("Plug the phone in with a USB cable once and allow USB debugging"); return
+        // USB, or wireless debugging when that's already connected: both carry these steps.
+        guard let usb = power.devices.first(where: PowerMode.isUSB) ?? power.devices.first else {
+            beginWirelessSetup(); return
         }
         wirelessSteps = [
             SetupStep(id: 0, title: "Let McAnLink on the phone switch wireless debugging on"),
@@ -149,6 +150,30 @@ extension AppModel {
             await self?.wirelessSetupFinished(ok: address != nil)
         }
     }
+
+    /// "Set up now": runs straight away with a phone on adb; otherwise shows how
+    /// to connect one and starts by itself when it appears (for up to 5 minutes).
+    func beginWirelessSetup() {
+        power.refresh()
+        if !power.devices.isEmpty { setUpWirelessDebugging(); return }
+        guard !wirelessSetupWaiting else { return }
+        wirelessSetupWaiting = true
+        Task { [weak self] in
+            for _ in 0..<150 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, self.wirelessSetupWaiting else { return }
+                self.power.refreshInBackground()
+                if !self.power.devices.isEmpty {
+                    self.wirelessSetupWaiting = false
+                    self.setUpWirelessDebugging()
+                    return
+                }
+            }
+            self?.wirelessSetupWaiting = false
+        }
+    }
+
+    func cancelWirelessSetupWait() { wirelessSetupWaiting = false }
 
     private func setStep(_ i: Int, _ state: SetupStep.State, _ detail: String?) {
         guard wirelessSteps.indices.contains(i) else { return }

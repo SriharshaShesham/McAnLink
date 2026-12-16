@@ -44,6 +44,7 @@ class ClipboardActivity : Activity() {
         val message = when {
             ControlServer.controlSessions().isEmpty() -> "No Mac is connected"
             !SettingsStore.isEnabled(Feature.CLIPBOARD) -> "Shared clipboard is off in Settings"
+            !SettingsStore.clipboardToMac -> "Phone to Mac is off in McAnLink's Clipboard on your Mac"
             text.isNullOrEmpty() -> "The clipboard is empty"
             ClipboardFeature.sendToMac(this, text) -> "Clipboard sent to your Mac"
             else -> "Already on your Mac"
@@ -85,7 +86,11 @@ class ShareToMacActivity : Activity() {
             val source = callingPackage?.let { runCatching { packageManager.getApplicationLabel(packageManager.getApplicationInfo(it, 0)).toString() }.getOrNull() } ?: "Phone"
             return if (HandoffFeature.sendToMac(url, title, source)) "Opening on your Mac" else "Continue on the other device is off in Settings"
         }
-        return if (ClipboardFeature.sendToMac(this, text)) "Copied to your Mac's clipboard" else "Shared clipboard is off in Settings"
+        return when {
+            ClipboardFeature.sendToMac(this, text) -> "Copied to your Mac's clipboard"
+            !SettingsStore.clipboardToMac -> "Phone to Mac is off in McAnLink's Clipboard on your Mac"
+            else -> "Shared clipboard is off in Settings"
+        }
     }
 }
 

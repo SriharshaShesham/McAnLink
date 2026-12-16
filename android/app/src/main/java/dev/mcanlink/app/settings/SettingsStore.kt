@@ -89,6 +89,15 @@ object SettingsStore {
         get() = p.getBoolean("update.nightly", false)
         set(value) { p.edit().putBoolean("update.nightly", value).putLong("update.last_check_reset", System.currentTimeMillis()).apply(); changed() }
 
+    /** Which way the Mac shares the clipboard (set from the Mac's Clipboard screen). */
+    var clipboardToMac: Boolean
+        get() = p.getBoolean("clipboard.to_mac", true)
+        set(value) { p.edit().putBoolean("clipboard.to_mac", value).apply(); changed() }
+
+    var clipboardToPhone: Boolean
+        get() = p.getBoolean("clipboard.to_phone", true)
+        set(value) { p.edit().putBoolean("clipboard.to_phone", value).apply(); changed() }
+
     var autoSendClipboard: Boolean
         get() = p.getBoolean("clipboard.auto_send", true)
         set(value) { p.edit().putBoolean("clipboard.auto_send", value).apply(); changed() }

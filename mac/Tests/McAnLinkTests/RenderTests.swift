@@ -254,4 +254,26 @@ struct RenderTests {
         try render(FilesPane(selection: ["Download/holiday.mp4"], preview: "Download/holiday.mp4").environmentObject(m).environmentObject(nav),
                    size: CGSize(width: 1180, height: 640), name: "preview_files_large_video.png")
     }
+
+    @Test func renderClipboard() throws {
+        let m = sampleModel()
+        m.phone?.features.formUnion(["CLIPBOARD_TO_PHONE", "CLIPBOARD_FROM_PHONE"])
+        m.setClipboardMode(.both)
+        m.recentClips = [
+            Clip(text: "https://maps.app.goo.gl/3kF9 Koramangala 5th Block, Bengaluru", fromPhone: true),
+            Clip(text: "Your one-time code is 482 913", fromPhone: true),
+            Clip(text: "Meeting moved to 4:30, same room. Bring the slides from Tuesday.", fromPhone: false),
+        ]
+        let nav = Navigation()
+        nav.selection = .clipboard
+        try render(MainWindow().environmentObject(m).environmentObject(nav), size: CGSize(width: 1320, height: 940), name: "clipboard.png")
+        m.wirelessSetupWaiting = true
+        try render(WirelessSetupCard().environmentObject(m).padding(20), size: CGSize(width: 680, height: 820), name: "setup_waiting.png")
+        try render(HStack(spacing: 12) {
+            Button("Enabled") {}.buttonStyle(PeacockPrimaryButtonStyle())
+            Button("Disabled") {}.buttonStyle(PeacockPrimaryButtonStyle()).disabled(true)
+            Button("Enabled") {}.buttonStyle(PeacockSecondaryButtonStyle())
+            Button("Disabled") {}.buttonStyle(PeacockSecondaryButtonStyle()).disabled(true)
+        }.padding(20).background(Peacock.ground), size: CGSize(width: 520, height: 90), name: "buttons_disabled.png")
+    }
 }

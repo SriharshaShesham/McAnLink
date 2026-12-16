@@ -103,16 +103,24 @@ extension Color {
 }
 
 /// Orange gradient capsule with dark text: the one primary-action style.
+/// Disabled, it turns grey and flat so it never looks clickable.
 struct PeacockPrimaryButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(PFont.body.weight(.bold))
-            .foregroundStyle(Peacock.onOrange)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Peacock.action, in: Capsule())
-            .shadow(color: Peacock.orange.opacity(0.35), radius: 8, y: 3)
-            .opacity(configuration.isPressed ? 0.85 : 1)
+    func makeBody(configuration: Configuration) -> some View { Styled(configuration: configuration) }
+
+    private struct Styled: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isEnabled) private var enabled
+        var body: some View {
+            configuration.label
+                .font(PFont.body.weight(.bold))
+                .foregroundStyle(Peacock.onOrange)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 8)
+                .background(Peacock.action, in: Capsule())
+                .saturation(enabled ? 1 : 0)
+                .shadow(color: enabled ? Peacock.orange.opacity(0.35) : .clear, radius: 8, y: 3)
+                .opacity(enabled ? (configuration.isPressed ? 0.85 : 1) : 0.4)
+        }
     }
 }
 

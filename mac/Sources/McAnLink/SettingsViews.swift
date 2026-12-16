@@ -218,7 +218,12 @@ struct SettingsView: View {
                 }
                 .foregroundStyle(Peacock.orangeText)
             }
-            ToggleRow(title: "Send what I copy on the Mac to the phone", isOn: $model.settings.syncClipboard)
+            SettingRow(title: "Share the clipboard", detail: model.settings.clipboardMode.detail) {
+                Picker("Share the clipboard", selection: Binding(get: { model.settings.clipboardMode }, set: { model.setClipboardMode($0) })) {
+                    ForEach(ClipboardMode.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.menu).fixedSize().tint(Peacock.orange)
+            }
             ClipboardSyncStatus().padding(.bottom, 6)
             ToggleRow(title: "Open pages from the phone straight away", isOn: $model.settings.openLinksAutomatically)
             ToggleRow(title: "Lock this Mac when the phone walks away",

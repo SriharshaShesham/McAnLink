@@ -79,6 +79,10 @@ object Router {
                 "find_phone" -> if (body.optBoolean("ring", true)) FindPhone.ring(context) else FindPhone.stop()
 
                 "clipboard_set" -> if (SettingsStore.isEnabled(Feature.CLIPBOARD)) ClipboardFeature.setFromMac(context, body)
+                "clipboard_mode" -> {
+                    SettingsStore.clipboardToMac = body.optBoolean("to_mac", true)
+                    SettingsStore.clipboardToPhone = body.optBoolean("to_phone", true)
+                }
 
                 "file_offer", "file_chunk", "file_cancel" ->
                     if (SettingsStore.isEnabled(Feature.PHOTOS)) TransferFeature.receive(context, session, type, body)
