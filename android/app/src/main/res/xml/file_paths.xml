@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="insert" path="insert/" />
+    <external-files-path name="updates" path="updates/" />
+    <!-- Files the Mac drops into a folder of shared storage (direct build, All files access). -->
+    <external-path name="storage" path="." />
+</paths>

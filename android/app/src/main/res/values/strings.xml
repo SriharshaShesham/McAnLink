@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="input_service_description">Lets your Mac tap, swipe and type on this phone while you share its screen. McAnLink only acts on input you send from your linked Mac.</string>
+    <string name="tile_clipboard">Send clipboard to Mac</string>
+    <string name="share_to_mac">Send to Mac</string>
+</resources>

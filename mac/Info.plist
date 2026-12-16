@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDisplayName</key>
+	<string>McAnLink</string>
+	<key>CFBundleExecutable</key>
+	<string>McAnLink</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>dev.mcanlink.mac</string>
+	<key>CFBundleName</key>
+	<string>McAnLink</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>0.2.4</string>
+	<key>CFBundleVersion</key>
+	<string>6</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>McAnLink reads the page open in your browser so you can continue it on your phone.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>McAnLink uses Bluetooth to notice when your phone is near, to connect automatically and lock this Mac when you walk away.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_mcanlink._tcp</string>
+	</array>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>McAnLink finds and talks to your Android phone on this network.</string>
+</dict>
+</plist>

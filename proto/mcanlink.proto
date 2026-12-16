@@ -1,0 +1,377 @@
+// McAnLink control-channel schema, protocol version 1.
+//
+// Every message on the control channel is one length-prefixed Envelope:
+//   uint32 big-endian byte length, then the serialized Envelope.
+// The channel itself is mutual TLS 1.3 over TCP with pinned self-signed
+// certificates (see docs/protocol.md). Nothing is parsed before the TLS
+// handshake has authenticated the peer.
+//
+// The Phase 0 skeleton speaks the same envelopes as JSON objects with the
+// field names below; the switch to protobuf happens in Phase 1.
+
+syntax = "proto3";
+
+package mcanlink.v1;
+
+option java_package = "dev.mcanlink.proto";
+option java_multiple_files = true;
+option swift_prefix = "MA";
+
+message Envelope {
+  uint32 protocol_version = 1;   // always 1 for this file
+  uint64 id = 2;                 // sender-unique, echoed in replies
+  uint64 reply_to = 3;           // 0 when not a reply
+
+  oneof body {
+    Hello hello = 10;
+    Ping ping = 11;
+    Pong pong = 12;
+    Capabilities capabilities = 13;
+
+    PhoneStatus phone_status = 20;
+
+    NotificationPosted notification_posted = 30;
+    NotificationRemoved notification_removed = 31;
+    NotificationAction notification_action = 32;
+
+    SmsConversations sms_conversations = 40;
+    SmsThread sms_thread = 41;
+    SmsSend sms_send = 42;
+    SmsSent sms_sent = 43;
+
+    ClipboardSet clipboard_set = 50;
+
+    FileOffer file_offer = 60;
+    FileAccept file_accept = 61;
+
+    MediaStart media_start = 70;
+    MediaStop media_stop = 71;
+    InputEvent input_event = 72;
+
+    // Continuity-style features (see reports/Apple Continuity features for McAnLink.md)
+    HandoffActivity handoff_activity = 80;
+    LiveUpdate live_update = 81;
+    LiveUpdateEnded live_update_ended = 82;
+    FocusState focus_state = 83;
+    HotspotOffer hotspot_offer = 84;
+    InsertRequest insert_request = 85;
+    InsertResult insert_result = 86;
+    UnlockChallenge unlock_challenge = 87;
+    UnlockResponse unlock_response = 88;
+    FindPhone find_phone = 89;
+
+    Error error = 90;
+  }
+}
+
+// ---- Session ---------------------------------------------------------------
+
+message Hello {
+  string device_id = 1;          // base64url(SHA-256(public key))[0:22]
+  string device_name = 2;        // "Pixel 9 Pro", "MacBook Pro"
+  DeviceKind kind = 3;
+  bytes public_key = 4;          // X.509 SubjectPublicKeyInfo, P-256
+  uint32 protocol_version = 5;
+}
+
+enum DeviceKind {
+  DEVICE_KIND_UNSPECIFIED = 0;
+  PHONE = 1;
+  MAC = 2;
+}
+
+message Ping { uint64 sent_at_ms = 1; }
+message Pong { uint64 sent_at_ms = 1; uint64 received_at_ms = 2; }
+
+// Sent by the phone after Hello; the Mac enables UI for what is listed.
+message Capabilities {
+  repeated Feature features = 1;
+}
+
+enum Feature {
+  FEATURE_UNSPECIFIED = 0;
+  NOTIFICATIONS = 1;             // NotificationListenerService granted
+  SMS = 2;                       // SMS/MMS read + send (default-SMS role or direct build)
+  CALLS = 3;                     // Telecom + HFP audio
+  CLIPBOARD_TO_PHONE = 4;        // Mac -> phone always possible
+  CLIPBOARD_FROM_PHONE = 5;      // phone -> Mac is manual on Android 10+
+  FILES = 6;
+  PHOTOS = 7;
+  SCREEN = 8;                    // MediaProjection, consent each session
+  INPUT = 9;                     // Accessibility or ADB-backed injection
+  CAMERA = 10;
+  STATUS = 11;
+  HANDOFF = 12;
+  LIVE_UPDATES = 13;
+  FOCUS_SYNC = 14;
+  HOTSPOT = 15;
+  INSERT_FROM_PHONE = 16;
+  UNLOCK = 17;
+  FIND_PHONE = 18;
+}
+
+// ---- Status ----------------------------------------------------------------
+
+message PhoneStatus {
+  uint32 battery_percent = 1;
+  bool charging = 2;
+  int32 signal_bars = 3;         // -1 unknown
+  string network_type = 4;       // "LTE", "5G", "Wi-Fi"
+  bool do_not_disturb = 5;
+  uint32 ring_volume = 6;
+  uint32 media_volume = 7;
+  string wifi_ssid = 8;
+}
+
+// ---- Notifications ---------------------------------------------------------
+
+message NotificationPosted {
+  string key = 1;                // StatusBarNotification.key
+  string package_name = 2;
+  string app_label = 3;
+  string title = 4;
+  string text = 5;
+  uint64 posted_at_ms = 6;
+  bool sensitive_redacted = 7;   // Android 15+ OTP redaction applied
+  bytes small_icon_png = 8;      // optional, <= 16 KiB
+  repeated NotificationActionSpec actions = 9;
+}
+
+message NotificationActionSpec {
+  uint32 index = 1;
+  string label = 2;
+  bool accepts_text = 3;         // RemoteInput present
+}
+
+message NotificationRemoved { string key = 1; }
+
+// Mac -> phone: dismiss or fire an action, optionally with reply text.
+message NotificationAction {
+  string key = 1;
+  oneof action {
+    bool dismiss = 2;
+    uint32 action_index = 3;
+  }
+  string reply_text = 4;
+}
+
+// ---- SMS -------------------------------------------------------------------
+
+message SmsConversations { repeated SmsConversation conversations = 1; }
+
+message SmsConversation {
+  int64 thread_id = 1;
+  repeated string addresses = 2;
+  string display_name = 3;
+  string snippet = 4;
+  uint64 updated_at_ms = 5;
+  uint32 unread = 6;
+}
+
+message SmsThread {
+  int64 thread_id = 1;
+  repeated SmsMessage messages = 2;
+}
+
+message SmsMessage {
+  int64 id = 1;
+  string address = 2;
+  string body = 3;
+  uint64 date_ms = 4;
+  bool outgoing = 5;
+  bool mms = 6;
+}
+
+message SmsSend {
+  repeated string addresses = 1;
+  string body = 2;
+  string client_ref = 3;
+}
+
+message SmsSent {
+  string client_ref = 1;
+  bool ok = 2;
+  string error = 3;
+}
+
+// ---- Clipboard -------------------------------------------------------------
+
+message ClipboardSet {
+  oneof content {
+    string text = 1;
+    bytes image_png = 2;         // <= 1 MiB
+  }
+}
+
+// ---- Files (metadata only; bytes travel on the bulk channel) ---------------
+
+message FileOffer {
+  string transfer_id = 1;
+  string name = 2;
+  uint64 size = 3;
+  string mime_type = 4;
+}
+
+message FileAccept {
+  string transfer_id = 1;
+  bool accept = 2;
+  uint32 bulk_port = 3;          // receiver opens a TLS listener for the bytes
+}
+
+// ---- Media + input (negotiation only; frames travel on the media channel) --
+
+message MediaStart {
+  MediaKind kind = 1;
+  uint32 max_width = 2;
+  uint32 max_height = 3;
+  uint32 max_fps = 4;
+  uint32 bitrate_kbps = 5;
+  string codec = 6;              // "hevc", "h264", "av1"
+}
+
+enum MediaKind {
+  MEDIA_KIND_UNSPECIFIED = 0;
+  MEDIA_SCREEN = 1;
+  MEDIA_CAMERA_BACK = 2;
+  MEDIA_CAMERA_FRONT = 3;
+  MEDIA_AUDIO = 4;
+}
+
+message MediaStop { MediaKind kind = 1; }
+
+// Modelled on scrcpy's control messages so an ADB-backed injector can map
+// them one to one.
+message InputEvent {
+  oneof event {
+    Touch touch = 1;
+    Key key = 2;
+    Text text = 3;
+    Scroll scroll = 4;
+    uint32 system_button = 5;    // 1 back, 2 home, 3 recents
+  }
+}
+
+message Touch {
+  uint32 pointer_id = 1;
+  uint32 action = 2;             // 0 down, 1 up, 2 move
+  float x = 3;                   // normalised 0..1 of the stream width
+  float y = 4;
+  float pressure = 5;
+}
+
+message Key {
+  uint32 action = 1;             // 0 down, 1 up
+  uint32 keycode = 2;            // Android KeyEvent code
+  uint32 meta_state = 3;
+}
+
+message Text { string text = 1; }
+
+message Scroll {
+  float x = 1;
+  float y = 2;
+  float h = 3;
+  float v = 4;
+}
+
+// ---- Continuity ------------------------------------------------------------
+
+// "Continue on the other device": a URL (browser tab, shared link) or an app
+// deep link. Either side may send it; the receiver shows a dismissible offer.
+// Android 17's "Continue On" handoff is Android-to-Android only, so this is
+// our own channel, fed by the share sheet on the phone and the frontmost
+// browser tab on the Mac (Automation permission).
+message HandoffActivity {
+  string url = 1;
+  string title = 2;
+  string source_app = 3;         // "Chrome", "Safari"
+  uint64 created_at_ms = 4;
+}
+
+// Android 16+ promoted ongoing notifications (ProgressStyle) shown in the
+// Mac menu bar, like Live Activities. Media notifications are excluded.
+message LiveUpdate {
+  string key = 1;                // StatusBarNotification.key
+  string app_label = 2;
+  string title = 3;
+  string text = 4;
+  int32 progress_percent = 5;    // -1 when indeterminate
+  string short_critical_text = 6; // compact chip text, e.g. "3 min"
+  uint64 updated_at_ms = 7;
+}
+
+message LiveUpdateEnded { string key = 1; }
+
+// Mirrors Do Not Disturb / Focus. Phone -> Mac runs a user-made "Set Focus"
+// Shortcut; Mac -> phone sets DND with notification-policy access.
+message FocusState {
+  bool active = 1;
+  string name = 2;               // "Work", "Sleep", "Do Not Disturb"
+  uint64 until_ms = 3;           // 0 = no end time
+}
+
+// Lets the Mac list and join the phone's hotspot in one click (CoreWLAN).
+// The phone cannot switch tethering on itself without elevation.
+message HotspotOffer {
+  string ssid = 1;
+  string passphrase = 2;         // only sent after pairing, over TLS
+  bool enabled = 3;
+  uint32 battery_percent = 4;
+  string network_type = 5;
+}
+
+// "Insert from phone" in a Mac app: open the camera, the document scanner
+// or a sketch pad on the phone and return the result to the cursor.
+message InsertRequest {
+  string request_id = 1;
+  InsertKind kind = 2;
+}
+
+enum InsertKind {
+  INSERT_KIND_UNSPECIFIED = 0;
+  PHOTO = 1;
+  DOCUMENT_SCAN = 2;             // returned as PDF
+  SKETCH = 3;                    // returned as PNG
+}
+
+message InsertResult {
+  string request_id = 1;
+  bool cancelled = 2;
+  string transfer_id = 3;        // bytes arrive on the bulk channel
+  string mime_type = 4;
+}
+
+// Unlock or approve on the Mac with the phone. The Mac sends a fresh
+// challenge; the phone signs it with a biometric-bound Keystore key after
+// BiometricPrompt. The Mac verifies against the pinned key, checks freshness
+// and proximity, and only then acts.
+message UnlockChallenge {
+  bytes nonce = 1;               // 32 random bytes
+  UnlockPurpose purpose = 2;
+  string detail = 3;             // e.g. "sudo: brew install" shown on the phone
+  uint64 expires_at_ms = 4;
+}
+
+enum UnlockPurpose {
+  UNLOCK_PURPOSE_UNSPECIFIED = 0;
+  SCREEN_UNLOCK = 1;
+  APPROVE_PROMPT = 2;            // sudo / admin prompt
+}
+
+message UnlockResponse {
+  bytes nonce = 1;
+  bool approved = 2;
+  bytes signature = 3;           // ECDSA P-256 over nonce || purpose || expires_at_ms
+}
+
+message FindPhone {
+  bool ring = 1;
+  bool request_location = 2;
+}
+
+// ---- Errors ----------------------------------------------------------------
+
+message Error {
+  uint32 code = 1;
+  string message = 2;
+}
