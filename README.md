@@ -11,7 +11,7 @@ iPhone–Mac Continuity.
 
 Local network first and end-to-end encrypted. No account, no cloud relay.
 
-> Status: **v1.0.5.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
+> Status: **v1.0.6.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
 > as tested end to end, built but not yet proven on real hardware, or not
 > possible, with the reason.
 
@@ -392,8 +392,8 @@ main action. The palette lives in `android/.../ui/Theme.kt` and
 ## License
 
 Copyright (c) 2026 Sriharsha Shesham. All rights reserved; see [LICENSE](LICENSE). The
-source is published for reference only, and the official builds are free for
-personal use. Power mode uses
+source is published for reference only. The official builds are free to use,
+at home or at work, but not to sell or redistribute. Power mode uses
 [scrcpy](https://github.com/Genymobile/scrcpy) (Apache-2.0) and `adb` from your
 own Homebrew install; neither is bundled.
 

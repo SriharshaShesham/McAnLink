@@ -7,7 +7,7 @@ plugins {
 // Build number = 1000 + commits on this branch, so every build (stable or
 // nightly) counts up; the updaters compare it. MCANLINK_CHANNEL=nightly
 // marks a nightly build in the version name.
-val mcanlinkVersion = "1.0.5"
+val mcanlinkVersion = "1.0.6"
 val buildNumber = 1000 + providers.exec {
     commandLine("git", "rev-list", "--count", "HEAD")
     isIgnoreExitValue = true
