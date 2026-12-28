@@ -22,7 +22,7 @@ struct ReadmeShots {
     private func model() -> AppModel {
         let m = AppModel()
         let now = Date()
-        m.phone = ConnectedPhone(deviceId: "NLrmRdmlZL5VG2anbuY_Oh", name: "Pixel 9 Pro",
+        m.phone = ConnectedPhone(deviceId: "Hd7sKq2NvB9mTx4RsampleId", name: "Pixel 9 Pro",
                                  features: ["NOTIFICATIONS", "SMS", "CALLS", "HANDOFF", "FOCUS_SYNC", "INSERT_FROM_PHONE", "SCREEN", "INPUT",
                                             "PHOTOS", "FILES", "BROWSE_FILES", "CONTACTS", "PERMISSIONS", "APPS", "APP_USAGE", "CLIPBOARD_AUTO", "LIVE_UPDATES"])
         m.status = "Connected to Pixel 9 Pro"
@@ -98,6 +98,10 @@ struct ReadmeShots {
         ]
         m.appUsageAccess = true
         m.adbWifi = AdbWifiState(manageable: true, on: true, keepOn: true)
+        m.sampleConnection = (
+            phones: [PairedPhone(id: m.phone!.deviceId, name: "Pixel 9 Pro", advKey: "", pairedAt: now)],
+            thisMac: "Priya\u{2019}s MacBook Air · code \(securityCode("Qm4tZr8KpLw2Xc6VsampleMac"))"
+        )
         return m
     }
 
@@ -130,8 +134,8 @@ struct ReadmeShots {
     @Test func readmeShots() throws {
         let m = model()
         let nav = Navigation()
-        try shot(m, nav, .home, "mac_home_dark.png", size: CGSize(width: 1440, height: 1480))
-        try shot(m, nav, .home, "mac_home_light.png", light: true, size: CGSize(width: 1440, height: 1480))
+        try shot(m, nav, .home, "mac_home_dark.png", size: CGSize(width: 1440, height: 1560))
+        try shot(m, nav, .home, "mac_home_light.png", light: true, size: CGSize(width: 1440, height: 1560))
         try shot(m, nav, .notifications, "mac_notifications.png")
         nav.composeTo = "+1 555 0101"
         try shot(m, nav, .messages, "mac_messages.png")

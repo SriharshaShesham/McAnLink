@@ -166,10 +166,11 @@ struct SettingsView: View {
 
     private var connection: some View {
         SettingsCard(symbol: "link", title: "Connection", subtitle: "Linked phones, and the cable-free link for the screen and apps.") {
-            if model.store.phones.isEmpty {
+            let phones = model.sampleConnection?.phones ?? model.store.phones
+            if phones.isEmpty {
                 SettingRow(title: "No phones yet", detail: "Pick a phone under Home to link it.")
             }
-            ForEach(model.store.phones) { p in
+            ForEach(phones) { p in
                 SettingRow(title: p.name, detail: "Security code \(securityCode(p.id))") {
                     HStack(spacing: 10) {
                         if model.phone?.deviceId == p.id { Chip(text: "Connected", symbol: "checkmark.circle.fill", tint: Peacock.okText) }
@@ -192,7 +193,8 @@ struct SettingsView: View {
                               model.adbWifi.keepOn = on; model.send("adb_wifi_keep", ["on": on])
                           }))
             }
-            SettingRow(title: "This Mac", detail: "\(model.identity.displayName) · code \(securityCode(model.identity.deviceId))")
+            SettingRow(title: "This Mac", detail: model.sampleConnection?.thisMac
+                       ?? "\(model.identity.displayName) · code \(securityCode(model.identity.deviceId))")
         }
     }
 

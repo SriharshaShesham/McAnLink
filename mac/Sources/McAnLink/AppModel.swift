@@ -263,6 +263,8 @@ final class AppModel: ObservableObject {
 
     let identity = MacIdentity.load()
     let store = PairedPhoneStore()
+    /// Set only by the README screenshots, so Settings never shows this Mac's real name, phones or codes.
+    var sampleConnection: (phones: [PairedPhone], thisMac: String)?
     var settings = MacSettings()
     let transfers = TransferManager()
     let power = PowerMode()

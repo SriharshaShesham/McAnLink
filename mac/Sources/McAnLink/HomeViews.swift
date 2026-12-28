@@ -347,11 +347,11 @@ struct WirelessSetupCard: View {
             Label("Without this, the phone asks you to accept screen sharing every time you open its screen.", systemImage: "exclamationmark.circle")
                 .font(PFont.callout).foregroundStyle(Peacock.orangeText)
                 .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                Chip(text: usb ? "USB connected" : "Phone not connected by USB", symbol: "cable.connector",
-                     tint: usb ? Peacock.okText : Peacock.orangeText)
-                Chip(text: wifiText, symbol: "wifi", tint: model.adbOverWifi ? Peacock.okText : Peacock.muted)
-                Chip(text: "Only this Mac", symbol: "lock.fill", tint: Peacock.goldLight)
+            // One row when it fits, else two or three, so no label is cut off.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { usbChip; wifiChip; macChip }
+                VStack(alignment: .leading, spacing: 8) { usbChip; HStack(spacing: 8) { wifiChip; macChip } }
+                VStack(alignment: .leading, spacing: 8) { usbChip; wifiChip; macChip }
             }
             if model.wirelessSteps.isEmpty {
                 VStack(alignment: .leading, spacing: 12) {
@@ -411,6 +411,13 @@ struct WirelessSetupCard: View {
     }
 
     private var usb: Bool { model.power.devices.contains(where: PowerMode.isUSB) }
+
+    private var usbChip: Chip {
+        Chip(text: usb ? "USB connected" : "Phone not connected by USB", symbol: "cable.connector",
+             tint: usb ? Peacock.okText : Peacock.orangeText)
+    }
+    private var wifiChip: Chip { Chip(text: wifiText, symbol: "wifi", tint: model.adbOverWifi ? Peacock.okText : Peacock.muted) }
+    private var macChip: Chip { Chip(text: "Only this Mac", symbol: "lock.fill", tint: Peacock.goldLight) }
 
     /// Shown after "Set up now" while no phone is connected; setup starts by itself once it is.
     private var connectChecklist: some View {
