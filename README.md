@@ -11,7 +11,7 @@ iPhone–Mac Continuity.
 
 Local network first and end-to-end encrypted. No account, no cloud relay.
 
-> Status: **v1.0.6.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
+> Status: **v1.0.7.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
 > as tested end to end, built but not yet proven on real hardware, or not
 > possible, with the reason.
 
