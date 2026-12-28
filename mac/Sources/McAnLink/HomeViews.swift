@@ -385,6 +385,8 @@ struct WirelessSetupCard: View {
                 }
             }
             if model.wirelessSetupWaiting { connectChecklist }
+            Button("Open the setup guide") { AppDelegate.shared?.showSetupGuide() }
+                .buttonStyle(.borderless).foregroundStyle(Peacock.goldLight)
             HStack(spacing: 12) {
                 Button(model.adbOverWifi ? "Set up again" : "Set up now") { model.beginWirelessSetup() }
                     .buttonStyle(PeacockPrimaryButtonStyle())
@@ -419,9 +421,10 @@ struct WirelessSetupCard: View {
                 Spacer()
                 Button("Cancel") { model.cancelWirelessSetupWait() }.buttonStyle(.plain).foregroundStyle(Peacock.goldLight)
             }
-            checklistStep(1, "Plug the phone into this Mac with a USB cable.")
+            checklistStep(1, "Samsung Galaxy: turn off Auto Blocker (Settings › Security and privacy › Auto Blocker). It can block USB debugging.")
             checklistStep(2, "Turn on USB debugging on the phone: Settings › About phone › Software information, tap Build number seven times, then Settings › Developer options › USB debugging.")
-            checklistStep(3, "On the phone, tap Allow on \u{201C}Allow USB debugging?\u{201D} (tick Always allow from this computer).")
+            checklistStep(3, "Plug the phone into this Mac with a USB cable.")
+            checklistStep(4, "On the phone, tap Allow on \u{201C}Allow USB debugging?\u{201D} (tick Always allow from this computer).")
             Text("Setup starts by itself as soon as the phone is connected.").font(PFont.caption).foregroundStyle(Peacock.muted)
         }
         .padding(12)

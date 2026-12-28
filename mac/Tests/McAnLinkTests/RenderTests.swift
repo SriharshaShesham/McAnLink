@@ -73,6 +73,16 @@ struct RenderTests {
         }
     }
 
+    @Test func renderSetupGuide() throws {
+        let m = sampleModel()
+        m.phone = nil
+        for light in [false, true] {
+            try render(SetupGuideView(cable: .unauthorized).environmentObject(m), size: CGSize(width: 660, height: 1100),
+                       name: "mac_setup_\(light ? "light" : "dark").png", light: light)
+        }
+        try render(SetupGuideView(cable: .noTools).environmentObject(m), size: CGSize(width: 600, height: 520), name: "mac_setup_notools.png")
+    }
+
     @Test func renderScreens() throws {
         let m = sampleModel()
         try render(MenuBarPanel().environmentObject(m), size: CGSize(width: 390, height: 760), name: "mac_menubar.png")

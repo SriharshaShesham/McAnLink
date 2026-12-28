@@ -11,7 +11,7 @@ iPhone–Mac Continuity.
 
 Local network first and end-to-end encrypted. No account, no cloud relay.
 
-> Status: **v0.2.4.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
+> Status: **v1.0.4.** [`docs/roadmap.md`](docs/roadmap.md) marks every feature
 > as tested end to end, built but not yet proven on real hardware, or not
 > possible, with the reason.
 
@@ -25,7 +25,7 @@ Local network first and end-to-end encrypted. No account, no cloud relay.
 - [Everything it does](#everything-it-does)
 - [Screenshots](#screenshots)
 - [How it works](#how-it-works)
-- [Get started](#get-started)
+- [Setup](#setup)
 - [View and control your phone](#view-and-control-your-phone)
 - [Privacy and security](#privacy-and-security)
 - [What Android or macOS don't allow](#what-android-or-macos-dont-allow)
@@ -51,6 +51,8 @@ Local network first and end-to-end encrypted. No account, no cloud relay.
 - Live updates and incoming calls appear on top while they're happening.
 - The **View and control your phone** setup and the **Optional permissions** list
   (see below).
+- A **setup guide** on first launch for everything the phone needs: see
+  [Setup](#setup).
 
 ### Notifications
 
@@ -216,33 +218,79 @@ emulator.
 Both screens show the same six-digit code; confirm on both. After that the phone
 reconnects without asking again.
 
-## Get started
+## Setup
 
 You need:
 
 - a Mac with macOS 14 or later;
 - an Android phone with Android 10 or later;
 - both on the same Wi-Fi network;
-- for the screen without prompts, apps and the camera: `brew install scrcpy` and
-  `brew install --cask android-platform-tools`.
+- a USB cable that carries data, for the one-time setup.
 
-1. Install the Mac app with Homebrew:
+The first time McAnLink opens, a **setup guide** walks through the steps below
+and ticks them off as it sees them. Open it again from **Phone › Setup Guide**.
 
-   ```sh
-   brew install --cask SriharshaShesham/tap/mcanlink
-   ```
+### 1. Install on the Mac
 
-   Or download `McAnLink-…-macOS.zip` from the latest release, unzip it into
-   **Applications** and open it. It's ad-hoc signed, so the first time,
-   right-click it and choose **Open**.
-2. Download `McAnLink-…-android-direct.apk` from the latest release for the
-   phone.
-3. Install the APK on the phone, open McAnLink and tap **Start link**.
-4. On the Mac, click **Link** next to your phone. You can also type its address
+```sh
+brew install --cask SriharshaShesham/tap/mcanlink
+brew install scrcpy
+brew install --cask android-platform-tools
+```
+
+The last two are for the phone screen without prompts, apps, the camera and USB.
+Without Homebrew, download `McAnLink-…-macOS.zip` from the
+[latest release](https://github.com/SriharshaShesham/McAnLink/releases/latest),
+unzip it into **Applications**, and the first time right-click it and choose
+**Open** (it's ad-hoc signed).
+
+### 2. Samsung Galaxy: turn off Auto Blocker
+
+Recent Galaxy phones have **Auto Blocker**, on by default on newer models. It
+stops apps from outside the Galaxy Store and Play Store from installing, and can
+block USB debugging. Before going on, open **Settings › Security and privacy ›
+Auto Blocker** and switch it off. You can switch it back on after setup; turn it
+off again to install an update by hand or to use the cable.
+
+Other phones: skip this step.
+
+### 3. Install on the phone
+
+1. On the phone, download `McAnLink-…-android-direct.apk` from the
+   [latest release](https://github.com/SriharshaShesham/McAnLink/releases/latest).
+2. Open it. If Android asks, allow your browser (or file manager) to **install
+   unknown apps**, then tap **Install**.
+3. Open McAnLink and tap **Start link**.
+
+### 4. Turn on Developer options and USB debugging
+
+1. Open **Settings › About phone** (Samsung: **About phone › Software
+   information**).
+2. Tap **Build number** seven times and enter your PIN.
+3. Open **Settings › Developer options** (on some phones, under **System**) and
+   switch on **USB debugging**.
+
+### 5. Plug in and allow this Mac
+
+Connect the phone to the Mac with the cable. On the **Allow USB debugging?**
+prompt, tick **Always allow from this computer** and tap **Allow**.
+
+If no prompt appears: unlock the phone, try another cable or port, and on
+Samsung check that Auto Blocker is off.
+
+### 6. Link the two
+
+1. On the Mac, click **Link** next to your phone. You can also type its address
    or choose **USB**.
-5. Check that both screens show the same code, then confirm on both.
-6. Allow the permissions you want from Home › **Optional permissions**, and skip
-   the rest.
+2. Check that both screens show the same six-digit code, then confirm on both.
+
+### 7. Finish
+
+- Click **Set up now** (in the setup guide or on Home) while the cable is still
+  in: see [View and control your phone](#view-and-control-your-phone).
+- Allow the permissions you want from Home › **Optional permissions**, and skip
+  the rest.
+- Unplug. From now on the two connect over Wi-Fi.
 
 ## View and control your phone
 

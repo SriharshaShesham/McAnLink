@@ -61,6 +61,7 @@ private struct AppCommands: Commands {
                 Button("Connect over USB") { model.connectOverUSB() }
                 Button("Link a Phone…") { AppDelegate.shared?.showMainWindow(section: .home) }
             }
+            Button("Setup Guide") { AppDelegate.shared?.showSetupGuide() }
         }
     }
 }
@@ -92,6 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let nav = Navigation()
     private var mainWindow: NSWindow?
     private var pairingWindow: NSWindow?
+    private var setupWindow: NSWindow?
 
     /// The adaptor's instance. `NSApp.delegate` is SwiftUI's own proxy, never
     /// this class, so it can't be used to find us.
@@ -107,7 +109,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MacSettings.apply(UserDefaults.standard.string(forKey: "appearance") ?? "dark")
         // Launched by clicking the app: show the window. `--background` (login
         // item) starts quietly in the menu bar.
-        if !CommandLine.arguments.contains("--background") { showMainWindow() }
+        if !CommandLine.arguments.contains("--background") {
+            showMainWindow()
+            // First launch with nothing linked yet: walk through the setup.
+            if !UserDefaults.standard.bool(forKey: "setupGuideShown") && model.store.phones.isEmpty { showSetupGuide() }
+        }
         model.updater.start()
     }
 
@@ -151,10 +157,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         bringToFront(window)
     }
 
+    func showSetupGuide() {
+        let window = setupWindow ?? makeWindow(
+            title: "Set up your phone",
+            size: NSSize(width: 660, height: min(800, (NSScreen.main?.visibleFrame.height ?? 800) - 60)),
+            minSize: NSSize(width: 600, height: 520),
+            content: SetupGuideView().environmentObject(model)
+        )
+        setupWindow = window
+        UserDefaults.standard.set(true, forKey: "setupGuideShown")
+        bringToFront(window)
+    }
+
+    var setupGuideVisible: Bool { setupWindow?.isVisible ?? false }
+
+    func closeSetupGuide() { setupWindow?.orderOut(nil) }
+
     /// The main window shows the code inline when it is open; otherwise the
     /// small pairing window does.
     func showPairing() {
-        if let main = mainWindow, main.isVisible { bringToFront(main) } else { showPairingWindow() }
+        // The setup guide shows the code itself.
+        if let guide = setupWindow, guide.isVisible { bringToFront(guide) }
+        else if let main = mainWindow, main.isVisible { bringToFront(main) } else { showPairingWindow() }
     }
 
     func closePairingWindow() {

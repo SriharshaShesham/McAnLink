@@ -1896,6 +1896,11 @@ struct ConnectPane: View {
                         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(Peacock.gold.opacity(0.4)))
                     }
 
+                    Button { AppDelegate.shared?.showSetupGuide() } label: {
+                        Label("First time? Open the setup guide", systemImage: "list.number")
+                    }
+                    .buttonStyle(.borderless).foregroundStyle(Peacock.goldLight)
+
                     SectionTitle(text: "Other ways").padding(.top, 8)
                     HStack(spacing: 8) {
                         TextField("Phone address, e.g. 192.168.1.24", text: $address)

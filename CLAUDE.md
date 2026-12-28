@@ -103,6 +103,9 @@ classes that own a private serial queue are `@unchecked Sendable` with the invar
   `TransferManager` (files in ~/Downloads/McAnLink), `PowerMode` (adb/scrcpy) and `UnlockService`.
   `MacServices.swift` has Notification Center, browser tab via AppleScript, hotspot via
   `networksetup`, Focus via `shortcuts`, `PresenceMonitor` and `ScreenLock`.
+- `SetupGuide.swift` is the first-launch setup window (Auto Blocker, APK, USB debugging, link,
+  wireless setup); it opens once when no phone is linked, and from Phone › Setup Guide. Keep its
+  steps in step with the README's Setup section.
 - `Views.swift` holds all screens. Everything in the menu bar panel is also in the main window
   (Home pane, Settings in the sidebar, Go and Phone menus in `McAnLinkApp.swift`); keep them in step.
   `AppDelegate.shared` is set in `init`: `NSApp.delegate` is SwiftUI's proxy, not our class.
